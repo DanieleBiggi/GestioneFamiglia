@@ -429,6 +429,75 @@ def run():
     if os.environ.get("GF_MENU_BROWSER"):
         subprocess.run(["node", str(Path(__file__).with_name("weekly_browser.cjs"))], check=True)
     assert sql("SELECT * FROM lista_spesa")==groceries
+    # PR4: read-only forecasts, explicit shared associations, legacy fallback, swap,
+    # removal preserves stale snapshots, reassignment, rollback, family isolation.
+    verify="spesa_verifica.php?week_start=2026-09-28"
+    view=mcp("leggi_verifica_spesa",{"week_start":"2026-09-28"})
+    linked=next(t for t in view["targets"] if t["id_piatto_snapshot"]==did)
+    free=next(t for t in view["targets"] if t["giorno"]=="Mercoledì" and t["tipo"]=="principale")
+    assert linked["id_menu_piatto"] and free["id_menu_piatto"] is None
+    payload={"week_start":"2026-09-28","operazioni":[{"azione":"crea","campi":{"nome":"Condiviso PR4","quantita":"1 kg","note":"Conservare al fresco"},"target_keys":[linked["key"],free["key"]]}]}
+    p=mcp("anteprima_spesa_relazionale",{"payload":payload})
+    assert not any(i["nome"]=="Condiviso PR4" for i in api("spesa.php")["items"])
+    invalid=dict(payload,operazioni=[dict(payload["operazioni"][0],target_keys=["a"*64])])
+    assert not api("spesa_verifica.php",dict(invalid,dry_run=True),status=422)["success"]
+    item=mcp("modifica_spesa_relazionale",{"payload":dict(payload,expected_hash=p["expected_hash"]),"confirm":True,"request_id":"pr4-spesa-create-01"})["ids"][0]
+    assert not api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-spesa-stale-001",409)["success"]
+    view=api(verify)
+    assert all(any(i["id"]==item for i in t["items"]) for t in view["targets"] if t["key"] in [linked["key"],free["key"]])
+    row=next(i for i in view["items"] if i["id"]==item)
+    assert row["note"]=="Conservare al fresco" and len(row["associazioni"])==2
+    assert not any(i["id"]==item for i in request("ajax/spesa_verifica.php?week_start=2026-09-28",family="family-b")["items"])
+    foreign_key=next(t["key"] for t in request("ajax/spesa_verifica.php?week_start=2026-09-28",family="family-b")["targets"] if t["id_piatto_snapshot"])
+    assert not api("spesa_verifica.php",{"week_start":"2026-09-28","operazioni":[{"azione":"associa","id":item,"target_keys":[foreign_key]}],"dry_run":True},status=422)["success"]
+    # New association on a forecast does not generate rows during read or preview.
+    planned_week="2026-10-12"
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{planned_week}'")=="0"
+    planned=next(t for t in api("spesa_verifica.php?week_start="+planned_week)["targets"] if t["id_piatto_snapshot"])
+    payload={"week_start":planned_week,"operazioni":[{"azione":"associa","id":item,"target_keys":[planned["key"]]}]}
+    p=api("spesa_verifica.php",dict(payload,dry_run=True))
+    assert api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-spesa-forecast-01")["success"]
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{planned_week}'")=="0"
+    request("ajax/get_menu_cene.php?week_start="+planned_week,family="family-a")
+    row=next(i for i in api("spesa.php")["items"] if i["id"]==item)
+    assert len(row["associazioni"])==3 and any(a["week_start"]==planned_week and a["id_menu_piatto"] is not None for a in row["associazioni"])
+    payload={"ambito":"settimana","week_start":"2026-09-28","operazioni":[{"azione":"scambia","giorno":"Lunedì","altro_giorno":"Martedì"}]}
+    p=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-swap-00000001")["success"]
+    row=next(i for i in api("spesa.php")["items"] if i["id"]==item)
+    assert any(a["id_piatto_snapshot"]==did and a["giorno"]=="Martedì" and a["stato"]=="associato" for a in row["associazioni"])
+    payload["operazioni"]=[{"azione":"sostituisci","giorno":"Martedì","piatto":"Nuovo PR4"}]
+    p=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-replace-000001")["success"]
+    view=api(verify)
+    assert any(r["item"]["id"]==item and r["associazione"]["id_piatto_snapshot"]==did for r in view["da_rivedere"])
+    row=next(i for i in view["items"] if i["id"]==item)
+    assert row["quantita"]=="1 kg" and len(row["associazioni"])==3
+    # Historical notes remain visible as suggestions, never count as certain.
+    legacy=api("spesa.php",{"items":[{"nome":"Storico PR4","note":"Nuovo PR4, Martedì"}]},"pr4-legacy-000001",201)["ids"][0]
+    view=api(verify);new=next(t for t in view["targets"] if t["nome_piatto"]=="Nuovo PR4")
+    assert any(i["id"]==legacy for i in new["storici"]) and not any(i["id"]==legacy for i in new["items"])
+    # Relink current week to a free text target; other weeks remain unchanged.
+    payload={"week_start":"2026-09-28","operazioni":[{"azione":"associa","id":item,"target_keys":[new["key"],free["key"]]}]}
+    p=api("spesa_verifica.php",dict(payload,dry_run=True))
+    assert api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-reassign-00001")["success"]
+    row=next(i for i in api("spesa.php")["items"] if i["id"]==item)
+    assert len(row["associazioni"])==3 and all(a["stato"]=="associato" for a in row["associazioni"])
+    payload={"week_start":"2026-09-28","operazioni":[{"azione":"crea","campi":{"nome":"Rollback PR4"},"target_keys":[new["key"]]}]}
+    p=api("spesa_verifica.php",dict(payload,dry_run=True))
+    sql("CREATE TRIGGER fail_spesa_assoc BEFORE INSERT ON lista_spesa_associazioni FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced rollback'")
+    assert not api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-rollback-0001",500)["success"]
+    sql("DROP TRIGGER fail_spesa_assoc")
+    assert not any(i["nome"]=="Rollback PR4" for i in api("spesa.php")["items"])
+    for idx,id in enumerate([item,legacy]):
+        payload={"azione":"elimina","id":id}
+        p=api("spesa_modifica.php",dict(payload,dry_run=True))
+        assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),f"pr4-cleanup-000{idx}")["success"]
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: PR4 verifica, previsioni, condivisione, scambio, sostituzione, storico, rollback, isolamento REST/MCP")
+    if os.environ.get("GF_MENU_BROWSER"):
+        subprocess.run(["node", str(Path(__file__).with_name("spesa_browser.cjs"))], check=True)
+    assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: collegamenti settimanali, catalogo, testo storico, REST/MCP, concorrenza e rollback")
     print("OK: migrazione, attivazione, editor web, generazione concorrente, REST, MCP, isolamento, rollback e dati storici")
 

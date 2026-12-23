@@ -102,16 +102,18 @@ if (empty($itemsToInsert)) {
     echo json_encode(['success' => false, 'error' => 'Nessun elemento valido trovato.']);
     exit;
 }
-foreach ($itemsToInsert as $item) {
-    $nome = $item['nome'];
-    $quantita = $item['quantita'];
-    $note = $item['note'];
-    if (!$stmt->execute()) {
-        $ok = false;
-        $errorMessage = $stmt->error ?: 'Errore durante il salvataggio degli elementi importati.';
-        echo json_encode(['success' => false, 'error' => $errorMessage]);
-        exit;
+$conn->set_charset('utf8mb4');
+$conn->begin_transaction();
+try {
+    foreach ($itemsToInsert as $item) {
+        $nome = $item['nome']; $quantita = $item['quantita']; $note = $item['note'];
+        if (mb_strlen($nome)>255 || mb_strlen((string)$quantita)>100 || mb_strlen((string)$note)>255)
+            throw new InvalidArgumentException('Nome, quantità o note troppo lunghi');
+        if (!$stmt->execute()) throw new RuntimeException('Errore durante il salvataggio');
     }
+    $conn->commit();
+    echo json_encode(['success'=>true]);
+} catch (Throwable $e) {
+    $conn->rollback(); error_log('Importazione spesa: '.$e->getMessage());
+    echo json_encode(['success'=>false,'error'=>$e instanceof InvalidArgumentException?$e->getMessage():'Importazione annullata']);
 }
-echo json_encode(['success' => $ok]);
-?>

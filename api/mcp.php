@@ -101,17 +101,26 @@ function mcp_tools(): array {
         mcp_tool('modifica_prodotto_spesa', 'Salva modifica o eliminazione prodotto',
             'Solo dopo anteprima e consenso esplicito: stesso payload con expected_hash, confirm=true e request_id univoco.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
+        mcp_tool('leggi_verifica_spesa', 'Verifica spesa per la settimana',
+            'Sola lettura. Legge targets con key, piatti e ingredienti associati, note storiche da confermare, generici e associazioni da rivedere. Non genera il menu. Non garantisce completezza ingredienti o quantità. Specificare week_start lunedì.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$']],['week_start']), true),
+        mcp_tool('anteprima_spesa_relazionale', 'Anteprima lista spesa e associazioni della settimana',
+            'NON salva. Leggere prima leggi_verifica_spesa. payload={week_start,operazioni:[{azione:crea|modifica|associa,id (se esistente),campi:{nome,quantita,note,checked},target_keys:[key dei targets]}]}. target_keys sostituisce le associazioni della sola settimana; [] scollega, omettere per mantenerle. Non inventare key. Conserva prodotti e altre settimane. Mostrare anteprima ed expected_hash.',
+            mcp_schema(['payload'=>$payload],['payload']), true),
+        mcp_tool('modifica_spesa_relazionale', 'Salva lista spesa e associazioni',
+            'Solo dopo anteprima e consenso esplicito: stesso payload con expected_hash, confirm=true e request_id univoco. Nessuna eliminazione automatica dei prodotti.',
+            mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('leggi_lista_spesa', 'Leggi lista spesa',
             'Legge i prodotti nella lista della spesa della famiglia configurata.',
             mcp_schema(), true),
         mcp_tool('anteprima_spesa', 'Anteprima inserimento spesa',
-            'Valida senza salvare. Per ingredienti del menu usare payload.items con nome, quantita, associazioni:[{giorno,piatto}], note opzionali. piatto deve corrispondere al piatto del giorno letto dal menu. Non limitarsi a note in linguaggio naturale: la verifica menu necessita di giorno e piatto espliciti.',
+            'Valida senza salvare. Per nuove associazioni relazionali preferire anteprima_spesa_relazionale. Formato storico: payload.items con nome, quantita, associazioni:[{giorno,piatto}], note opzionali. piatto deve corrispondere al piatto del giorno letto dal menu. Non limitarsi a note in linguaggio naturale: la verifica menu necessita di giorno e piatto espliciti.',
             mcp_schema(['payload'=>$payload], ['payload']), true),
         mcp_tool('crea_spesa', 'Inserisci prodotti nella spesa',
-            'Aggiunge prodotti REALMENTE solo dopo anteprima e conferma. Per ingredienti del menu usare associazioni:[{giorno,piatto}] oltre a nome e quantita; note puo contenere dettagli separati. Le associazioni vengono convertite nel formato della verifica menu.',
+            'Aggiunge prodotti REALMENTE solo dopo anteprima e conferma. Per nuovi collegamenti usare modifica_spesa_relazionale dopo anteprima. Formato storico associazioni:[{giorno,piatto}] oltre a nome e quantita; note puo contenere dettagli separati. Le associazioni vengono convertite nel formato della verifica menu.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('anteprima_associazioni_spesa', 'Anteprima collegamenti ingredienti a piatti',
-            'NON modifica nulla. Per correggere prodotti esistenti: payload.items con id del prodotto e associazioni:[{giorno,piatto}]. Leggere prima il menu e la spesa, non indovinare i collegamenti. Mostra note originali e nuove prima di chiedere conferma.',
+            'NON modifica nulla. Servizio storico basato su note; preferire anteprima_spesa_relazionale per collegamenti effettivi. Per correggere prodotti esistenti: payload.items con id del prodotto e associazioni:[{giorno,piatto}]. Leggere prima il menu e la spesa, non indovinare i collegamenti. Mostra note originali e nuove prima di chiedere conferma.',
             mcp_schema(['payload'=>$payload], ['payload']), true),
         mcp_tool('aggiorna_associazioni_spesa', 'Collega ingredienti esistenti ai piatti',
             'Modifica SOLO il campo note dei prodotti indicati, preservando le note originali. Chiamare esclusivamente dopo anteprima e conferma esplicita dell utente sui singoli abbinamenti.',
@@ -242,16 +251,22 @@ $args = $params['arguments'] ?? [];
 if (!is_array($args)) mcp_failure($id,-32602,'Argomenti non validi');
 $allowed = array_column(mcp_tools(),'name');
 if (!in_array($name, $allowed, true)) mcp_failure($id,-32602,'Strumento non disponibile');
-$write = in_array($name,['modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
+$write = in_array($name,['modifica_spesa_relazionale','modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
 if ($write && ($args['confirm'] ?? null) !== true) mcp_failure($id,-32602,'Conferma esplicita obbligatoria');
 if ($write && (!is_string($args['request_id'] ?? null) ||
     !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $args['request_id']))) mcp_failure($id,-32602,'request_id mancante o non valido');
-if (in_array($name,['anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','crea_spesa','crea_vacanza','anteprima_spesa','anteprima_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) &&
+if (in_array($name,['anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','crea_spesa','crea_vacanza','anteprima_spesa','anteprima_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) &&
     (!is_array($args['payload'] ?? null) || array_is_list($args['payload']))) mcp_failure($id,-32602,'payload JSON non valido');
 
 try {
     $file = in_array($name, ['leggi_lista_spesa','anteprima_spesa','crea_spesa'],true) ? 'spesa.php' : 'vacanze.php';
     if (in_array($name,['leggi_catalogo_piatti','anteprima_catalogo_menu','modifica_catalogo_menu'],true)) $file='menu_catalogo.php';
+    if (in_array($name,['anteprima_spesa_relazionale','modifica_spesa_relazionale'],true)) $file='spesa_verifica.php';
+    if ($name==='leggi_verifica_spesa') {
+        $week=$args['week_start']??null;
+        if(!is_string($week)||!preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D',$week))mcp_failure($id,-32602,'Specificare week_start lunedì');
+        $file='spesa_verifica.php?week_start='.rawurlencode($week);
+    }
     if (in_array($name,['anteprima_modifica_spesa','modifica_prodotto_spesa'],true)) $file='spesa_modifica.php';
     if (in_array($name, ['anteprima_associazioni_spesa','aggiorna_associazioni_spesa'], true)) {
         $file = 'spesa_associazioni.php';
@@ -335,7 +350,7 @@ try {
             $file .= '?week_start=' . rawurlencode($week);
         }
     }
-    $verb = in_array($name, ['anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
+    $verb = in_array($name, ['anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
     if ($name === 'leggi_vacanza') {
         $vacId = filter_var($args['id_viaggio'] ?? null, FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
         if (!$vacId) mcp_failure($id,-32602,'ID vacanza non valido');

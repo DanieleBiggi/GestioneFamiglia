@@ -214,7 +214,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const missing = (data.non_associati || []).map(x => x.giorno + ': ' + x.piatto);
       const output = rows.join('\n') + (recipes.length ? '\n\nPreferenze familiari da rispettare per la lista della spesa:\n' + recipes.join('\n') : '') +
         (missing.length ? '\n\nPiatti senza ricetta configurata (usa ingredienti standard, senza inventare preferenze):\n' + missing.join('\n') : '');
-      await navigator.clipboard.writeText(output);
+      const targetData=(data.targets||[]).map(t=>({key:t.key,giorno:t.giorno,piatto:t.nome_piatto,tipo:t.tipo}));
+      const suffix=targetData.length?'\n\nPer importare collegamenti relazionali, genera il formato JSON {version:2,week_start,items:[{nome,quantita,note,target_keys:[...] }]}. Non inventare key; usare quelle qui riportate. Quantità totale per ingrediente condiviso.\n'+JSON.stringify({week_start:data.week_start,targets:targetData}):'';
+      await navigator.clipboard.writeText(output+suffix);
       if (exportMenuBtn) {
         exportMenuBtn.textContent = 'Copiato!';
         setTimeout(() => { exportMenuBtn.textContent = 'Esporta menù'; }, 1500);

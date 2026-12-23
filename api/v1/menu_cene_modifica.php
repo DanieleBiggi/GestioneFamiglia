@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/bootstrap.php';
 require_once __DIR__.'/../../includes/menu_cene_settimanale.php';
 require_once __DIR__.'/menu_cene_edit_helper.php';
+require_once __DIR__.'/../../includes/spesa_relazionale.php';
 api_method('POST');
 
 function gf_menu_week(string $date): DateTimeImmutable {
@@ -97,12 +98,14 @@ try {
             $operation['piatto']=$catalog[$dishId];
         }
         unset($operation);
+        $after=gf_menu_change($before,$actions,$scope==='master');
+        $swapMoves=$scope==='settimana'?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions):[];
+        $snapshot['spesa_scambi']=$swapMoves;
         $snapshot['operazioni']=$actions;
         $hash=gf_menu_hash($snapshot);
         if (!$dry && !hash_equals($hash,$expected)) {
             $conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');
         }
-        $after=gf_menu_change($before,$actions,$scope==='master');
         $diff=gf_menu_diff($before,$after);
         if($scope==='settimana') {
             $afterLinks=gf_menu_change_links($before,$state['links'],$actions);
@@ -116,7 +119,8 @@ try {
             'stagione'=>$scope==='master'?$season:$state['piano']['stagione'],
             'settimana_ciclo'=>$scope==='master'?$cycle:$state['piano']['settimana_ciclo'],
             'modifiche'=>$diff,'modificato'=>count($diff)>0,'expected_hash'=>$hash,
-            'avviso_spesa'=>'La lista della spesa e le associazioni ingredienti-giorno non vengono modificate. Dopo il cambio verificare le associazioni e gli acquisti.',
+            'avviso_spesa'=>'I prodotti e le quantità non vengono modificati. I riferimenti rimossi restano da rivedere; negli scambi espliciti le associazioni seguono il piatto quando univoche.',
+            'associazioni_in_scambio'=>$swapMoves,
             'avviso_master'=>$scope==='master'?'Questa modifica influenza le future previsioni del ciclo; non sovrascrive settimane gia salvate.':null];
         if ($dry) {
             $conn->rollback();
@@ -147,6 +151,7 @@ try {
                 }
                 $insert->close();
                 $update->close();
+                spesa_apply_swaps($conn,(int)$familyId,$week,$swapMoves);
             } else {
                 $config['stagioni'][$season][$cycle]=$after;
                 if (menu_rel_read($conn,(int)$familyId,true) === null) {

@@ -33,13 +33,10 @@ try {
         lista_spesa_json(403, ['success'=>false, 'error'=>'Famiglia non selezionata']);
     }
     $conn->set_charset('utf8mb4');
-    $stmt = $conn->prepare(
-        'SELECT id, nome, quantita, note, checked FROM lista_spesa WHERE id_famiglia = ? ORDER BY checked ASC, created_at DESC'
-    );
-    $stmt->bind_param('i', $familyId);
-    $stmt->execute();
-    $items = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-    $stmt->close();
+    require_once __DIR__.'/../includes/spesa_relazionale.php';
+    $conn->begin_transaction();
+    $items=spesa_items($conn,$familyId);
+    $conn->commit();
     lista_spesa_json(200, ['success'=>true, 'items'=>$items]);
 } catch (Throwable $e) {
     error_log('GF ajax/get_lista_spesa.php: ' . get_class($e) . ' code=' . (int)$e->getCode());

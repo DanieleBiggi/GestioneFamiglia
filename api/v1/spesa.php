@@ -1,14 +1,14 @@
 <?php
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/spesa_associazioni_helper.php';
+require_once __DIR__.'/../../includes/spesa_relazionale.php';
 api_method('GET', 'POST');
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
-        $stmt = $conn->prepare('SELECT id, nome, quantita, note, checked FROM lista_spesa WHERE id_famiglia=? ORDER BY id');
-        $stmt->bind_param('i', $familyId);
-        $stmt->execute();
-        $items = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-        $stmt->close();
+        $conn->begin_transaction();
+        $items=spesa_items($conn,$familyId);
+        $conn->commit();
+        usort($items,static fn($a,$b)=>(int)$a['id']<=>(int)$b['id']);
         api_reply(200, ['success'=>true, 'items'=>$items]);
     }
     $body = api_body();

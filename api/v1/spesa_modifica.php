@@ -18,7 +18,7 @@ try {
     $rows=mc_query($conn,'SELECT id,nome,quantita,note,checked FROM lista_spesa WHERE id_famiglia=? AND id=? FOR UPDATE','ii',$familyId,$id);
     if(!$rows) { $conn->rollback(); api_error(404,'Prodotto non trovato nella famiglia'); }
     $before=$rows[0]; $after=$action==='elimina'?null:array_replace($before,$fields);
-    $associations=mc_query($conn,'SELECT id,id_menu_piatto,id_ingrediente FROM lista_spesa_associazioni WHERE id_lista_spesa=? ORDER BY id FOR UPDATE','i',$id);
+    $associations=mc_query($conn,'SELECT id,id_menu_piatto,id_ingrediente,week_start,giorno,tipo,ordine,nome_piatto,id_piatto_snapshot,era_collegato FROM lista_spesa_associazioni WHERE id_lista_spesa=? ORDER BY id FOR UPDATE','i',$id);
     $plan=['azione'=>$action,'prima'=>$before,'dopo'=>$after,'associazioni'=>$associations];
     $hash=mc_hash($familyId,$plan);
     if($dry) { $conn->rollback(); api_reply(200,['success'=>true,'dry_run'=>true,'anteprima'=>$plan,'expected_hash'=>$hash]); }

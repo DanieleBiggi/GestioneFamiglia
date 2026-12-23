@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/menu_cene_master.php';
+require_once __DIR__.'/spesa_link_lifecycle.php';
 
 /** The text remains authoritative for display. Links are optional per occurrence. */
 function menu_week_catalog(mysqli $db, int $family): array {
@@ -97,6 +98,8 @@ function menu_week_write_links(mysqli $db,int $family,int $menuId,array $links):
     if(!$found) throw new InvalidArgumentException('Giorno non trovato');
     $old=menu_week_links($db,$family,$menuId);
     if($old===$links) return;
+    $shoppingLinks=spesa_link_rows($db,$family,$menuId);
+    $oldLive=$shoppingLinks?spesa_live_links($db,$family,$menuId):[];
     // Keep an identical slot rather than deleting and recreating it.
     $desired=[]; foreach($links as $r) $desired[$r['tipo'].':'.$r['ordine']]=$r;
     $delete=$db->prepare('DELETE FROM menu_cene_piatti WHERE id_menu=? AND tipo=? AND ordine=?');
@@ -115,6 +118,8 @@ function menu_week_write_links(mysqli $db,int $family,int $menuId,array $links):
         if($ins->affected_rows!==1) throw new InvalidArgumentException('Piatto non presente nella famiglia');
     }
     $ins->close();
+    spesa_keep_reordered_links($db,$family,$menuId,$shoppingLinks,$oldLive);
+    spesa_attach_pending($db,$family,$menuId);
 }
 
 /** Resolve linked occurrences by ID; name lookup is only for unlinked occurrences. */

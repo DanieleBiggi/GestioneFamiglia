@@ -1,166 +1,77 @@
-// Vista di verifica: il menu salvato guida i giorni, le note della spesa guidano le associazioni.
-document.addEventListener('DOMContentLoaded', () => {
-  const root = document.getElementById('verificaMenuContent');
-  const tab = document.getElementById('verificaMenuTab');
-  const shopping = document.getElementById('listaSpesaList');
-  const form = document.getElementById('listaForm');
-  if (!root || !tab) return;
-  const days = ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
-  const norm = s => (s || '').toLocaleLowerCase('it').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]/g,' ').replace(/\s+/g,' ').trim();
-  const el = (tag, cls, value) => { const n = document.createElement(tag); if(cls)n.className=cls; if(value!==undefined)n.textContent=value; return n; };
-  const splitDishes = s => (s || '').split(/\n|\s*\+\s*|\s*;\s*/).map(x=>x.trim()).filter(Boolean);
-  const matchDish = (hint, dish) => {
-    const a=norm(hint), b=norm(dish);
-    if (!a || !b) return false;
-    return a===b || (a.length>=4 && b.startsWith(a+' ')) || (b.length>=4 && a.startsWith(b+' '));
-  };
-  const parseNotes = note => {
-    const refs=[];
-    (note||'').replace(/\\([\[\]()])/g,'$1').split(';').forEach(part=>{
-      const piece=part.trim();
-      const dayPattern=/luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica/gi;
-      const found=[...piece.matchAll(dayPattern)];
-      if(!found.length)return;
-      const indexes=found.map(m=>days.findIndex(d=>norm(d)===norm(m[0]))).filter(i=>i>=0);
-      if(!indexes.length)return;
-      const dish=piece.slice(0,found[0].index).replace(/[,\s-]+$/,'').trim();
-      const isRange=/\s*-\s*/.test(piece.slice(found[0].index)) && indexes.length>=2;
-      const selected=isRange
-        ? days.slice(Math.min(...indexes),Math.max(...indexes)+1)
-        : [...new Set(indexes.map(i=>days[i]))];
-      selected.forEach(day=>refs.push({day,dish}));
-    });
-    return refs;
-  };
-  const fetchJson = url => fetch(url).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json();}).then(x=>{if(!x.success)throw Error(x.error||'Errore');return x;});
-
-  const picker = document.getElementById('verificaWeekPicker');
-  const prev = document.getElementById('verificaPrevWeekBtn');
-  const next = document.getElementById('verificaNextWeekBtn');
-  const weekToDate = value => {
-    const [year, week] = (value || '').split('-W').map(Number);
-    if (!year || !week || week < 1 || week > 53) return null;
-    const jan4 = new Date(Date.UTC(year, 0, 4));
-    jan4.setUTCDate(jan4.getUTCDate() - ((jan4.getUTCDay() + 6) % 7) + (week - 1) * 7);
-    return jan4.toISOString().slice(0, 10);
-  };
-  const dateToWeek = value => {
-    const d = new Date(value + 'T12:00:00Z');
-    d.setUTCDate(d.getUTCDate() + 4 - (d.getUTCDay() || 7));
-    const year = d.getUTCFullYear();
-    const start = new Date(Date.UTC(year, 0, 1));
-    const week = Math.ceil((((d - start) / 86400000) + 1) / 7);
-    return year + '-W' + String(week).padStart(2, '0');
-  };
-  const selectedWeek = () => weekToDate(picker?.value) || window.GestioneMenuWeek?.get();
-  if (picker) picker.value = dateToWeek(window.GestioneMenuWeek?.get() || new Date().toISOString().slice(0,10));
-  const changeWeek = step => {
-    const current = selectedWeek();
-    if (!current || !picker) return;
-    const date = new Date(current + 'T12:00:00Z');
-    date.setUTCDate(date.getUTCDate() + step * 7);
-    picker.value = dateToWeek(date.toISOString().slice(0,10));
-    load();
-  };
-  picker?.addEventListener('change', load);
-  prev?.addEventListener('click', () => changeWeek(-1));
-  next?.addEventListener('click', () => changeWeek(1));
-  let menu=[], items=[];
+document.addEventListener('DOMContentLoaded',()=>{
+  const root=document.getElementById('verificaMenuContent'),tab=document.getElementById('verificaMenuTab'),picker=document.getElementById('verificaWeekPicker'),gf=window.GFShopping;
+  if(!root||!tab||!gf)return;
+  const {el,button}=gf;
+  picker.value=gf.dateToWeek(gf.defaultWeek());
+  let seq=0,data=null;
+  const week=()=>gf.weekToDate(picker.value);
+  const active=()=>tab.classList.contains('active');
   async function load(){
-    root.replaceChildren(el('div','text-muted py-3','Caricamento verifica…'));
-    try{
-      const weekStart = selectedWeek();
-      if (weekStart) window.GestioneMenuWeek?.set(weekStart);
-      const [m,s]=await Promise.all([fetchJson('ajax/get_menu_cene.php?week_start=' + encodeURIComponent(weekStart)),fetchJson('ajax/get_lista_spesa.php')]);
-      menu=m.items||[];items=s.items||[];render();
-    }catch(e){root.replaceChildren(el('div','alert alert-warning','Impossibile caricare la verifica: '+e.message));}
+    const n=++seq;const date=week();if(!date)return;
+    window.GestioneMenuWeek?.set(date);
+    root.replaceChildren(el('p','text-muted','Caricamento verifica…'));
+    try{const response=await gf.verified(date);if(n!==seq)return;data=response;render();}
+    catch(e){if(n===seq)root.replaceChildren(el('p','alert alert-warning',e.message));}
   }
-  function addButton(day,dish){
-    const b=el('button','btn btn-sm btn-outline-light','+ Ingrediente');
-    b.type='button';
-    b.disabled=!form;
-    b.addEventListener('click',()=>{
-      if(!form)return;
-      window.openListaModal();
-      form.querySelector('[name="note"]').value=dish+', '+day;
-    });
-    return b;
+  function itemLine(item,key=null,legacy=false){
+    const row=el('div','d-flex align-items-center gap-2 py-1');
+    const chk=el('input','form-check-input');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!gf.perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
+    chk.onchange=()=>gf.toggle(item,chk.checked).catch(e=>{alert(e.message);chk.checked=!!Number(item.checked);});row.append(chk);
+    const info=el('div','flex-grow-1 text-break');
+    info.append(el('span',Number(item.checked)?'text-decoration-line-through':'',item.nome+(item.quantita?' ('+item.quantita+')':'')));
+    const other=(item.associazioni||[]).filter(a=>a.key!==key&&a.stato==='associato');
+    if(other.length)info.append(el('div','small text-info','Condiviso con: '+other.map(a=>a.giorno+' · '+a.nome_piatto).join('; ')+' · quantità totale'));
+    if(legacy)info.append(el('div','small text-warning','Nota storica: da confermare'));
+    row.append(info);
+    if(gf.perm.edit)row.append(button('Modifica / associa','btn btn-sm btn-outline-light',()=>gf.open(item,{week:data.week_start,key:legacy?key:null})));
+    if(gf.perm.delete)row.append(button('Elimina','btn btn-sm btn-outline-light',()=>gf.remove(item)));
+    return row;
+  }
+  function section(title,entries,reason){
+    if(!entries.length)return;
+    const card=el('section','card bg-dark text-white border-secondary mb-3'),body=el('div','card-body');
+    body.append(el('h5','card-title',title));
+    for(const entry of entries){if(reason)body.append(el('div','text-warning small',entry.motivo+(entry.associazione?' · '+entry.associazione.giorno+' · '+entry.associazione.nome_piatto:'')));body.append(itemLine(reason?entry.item:entry));}
+    card.append(body);root.append(card);
   }
   function render(){
-    root.replaceChildren();
-    const assigned=new Map(), unmatched=[];
-    const menuDays=menu.map(m=>({day:m.giorno,dishes:[...splitDishes(m.piatto), 'Condimenti']}));
-    menuDays.forEach(m=>m.dishes.forEach(d=>assigned.set(m.day+'|'+d,[])));
-    items.forEach(item=>{
-      const refs=parseNotes(item.note), hits=new Set();
-      refs.forEach(ref=>{
-        const dayEntry=menuDays.find(m=>norm(m.day)===norm(ref.day));
-        if(!dayEntry)return;
-        const candidates=dayEntry.dishes.filter(d=>matchDish(ref.dish,d));
-        // I contorni sono indicati come 'Contorno' nelle note: abbinali al contorno del giorno.
-        if(norm(ref.dish)==='contorno' && dayEntry.dishes.length>1) {
-          const sides=dayEntry.dishes.slice(1).filter(d=>d!=='Condimenti');
-          const ingredientMatches=sides.filter(d=>matchDish(item.nome,d) || matchDish(d,item.nome));
-          candidates.splice(0,candidates.length, ...(ingredientMatches.length===1 ? ingredientMatches : sides.length===1 ? sides : []));
-        }
-        if(norm(ref.dish)==='condimenti') candidates.splice(0,candidates.length,'Condimenti');
-        if(candidates.length===1)hits.add(dayEntry.day+'|'+candidates[0]);
-        // "Contorno" / "Condimenti" non identificano un piatto in modo univoco.
-      });
-      hits.forEach(k=>assigned.get(k).push(item));
-      if(!hits.size)unmatched.push(item);
-    });
-    const refsById=new Map();
-    assigned.forEach((arr,key)=>arr.forEach(i=>{const x=refsById.get(i.id)||[];x.push(key);refsById.set(i.id,x);}));
-    menuDays.forEach(m=>{
-      const section=el('section','card bg-dark text-white border-secondary mb-3');
-      const body=el('div','card-body');
-      body.append(el('h5','card-title mb-3',m.day));
-      if(!m.dishes.length)body.append(el('p','text-muted','Nessun piatto previsto.'));
-      m.dishes.forEach(d=>{
-        const block=el('div','border-top border-secondary pt-3 pb-2');
-        const head=el('div','d-flex justify-content-between align-items-center gap-2 mb-2');
-        head.append(el('strong','',d),addButton(m.day,d));block.append(head);
-        const arr=assigned.get(m.day+'|'+d)||[];
-        if(!arr.length)block.append(el('p','text-warning small','Nessun ingrediente associato a questo piatto.'));
-        arr.forEach(i=>{
-          const line=el('div','py-1');
-          line.append(el('span','',i.nome+(i.quantita?' ('+i.quantita+')':'')));
-          const others=(refsById.get(i.id)||[]).filter(k=>k!==m.day+'|'+d);
-          if(others.length)line.append(el('div','small text-info','Condiviso con: '+others.map(k=>k.replace('|',' · ')).join('; ')+' · quantità totale'));
-          block.append(line);
-        });
+    root.replaceChildren(el('p','small text-muted',data.avviso));
+    const controls=el('div','d-flex gap-2 mb-3');
+    controls.append(button('Aggiorna','btn btn-sm btn-outline-light',load),
+      button('Esporta JSON','btn btn-sm btn-outline-light',async()=>{
+        // Export the entire list including all association snapshots; only valid selected-week keys are importable.
+        const items=data.items.map(i=>({nome:i.nome,quantita:i.quantita,note:i.note,checked:!!Number(i.checked),
+          target_keys:i.associazioni.filter(a=>a.week_start===data.week_start&&a.stato==='associato').map(a=>a.key),associazioni:i.associazioni}));
+        if(items.some(i=>i.associazioni.some(a=>a.week_start!==data.week_start||a.stato!=='associato'))&&!confirm('Il JSON conserva anche le associazioni storiche; reimportando verranno collegati soltanto i piatti validi della settimana selezionata. Continuare?'))return;
+        const text=JSON.stringify({version:2,week_start:data.week_start,items},null,2);
+        try{await navigator.clipboard.writeText(text);alert('JSON copiato');}catch(e){alert('Impossibile copiare: '+e.message);}
+      }));root.append(controls);
+    section('Ingredienti da rivedere',data.da_rivedere,true);
+    for(const day of ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì']){
+      const card=el('section','card bg-dark text-white border-secondary mb-3'),body=el('div','card-body');
+      const targets=data.targets.filter(t=>t.giorno===day);
+      body.append(el('h5','card-title',day+(targets[0]?.origine==='previsto_master'?' · previsto':'')));
+      for(const t of targets){
+        const block=el('div','border-top border-secondary py-2');
+        const header=el('div','d-flex flex-wrap align-items-center justify-content-between gap-2');
+        header.append(el('strong','text-break',t.nome_piatto+(t.tipo==='contorno'?' · contorno':'')));
+        if(gf.perm.add)header.append(button('+ Ingrediente','btn btn-sm btn-outline-light',()=>gf.open(null,{week:data.week_start,key:t.key})));
+        block.append(header);
+        if(t.items.length)block.append(el('div','small text-success','Ingredienti associati'));
+        else if(t.tipo!=='altro')block.append(el('div','small text-warning','Nessun ingrediente associato'));
+        t.items.forEach(i=>block.append(itemLine(i,t.key)));
+        t.storici.forEach(i=>block.append(itemLine(i,t.key,true)));
         body.append(block);
-      });
-      section.append(body);root.append(section);
-    });
-    if(unmatched.length){
-      const section=el('section','card bg-dark text-white border-secondary mb-3'), body=el('div','card-body');
-      body.append(el('h5','card-title','Ingredienti senza associazione certa'));
-      body.append(el('p','text-muted small','Include condimenti, contorni generici e note non riconosciute. Nessun ingrediente viene nascosto.'));
-      unmatched.forEach(i=>body.append(el('div','py-1',i.nome+(i.quantita?' ('+i.quantita+')':'')+(i.note?' · '+i.note:''))));
-      section.append(body);root.append(section);
+      }
+      card.append(body);root.append(card);
     }
+    section('Acquisti generici / senza associazioni',data.generici,false);
+    section('Prodotti di altre settimane',data.altre_settimane,false);
   }
-  // Bootstrap may not dispatch shown.bs.tab if its JS bundle is unavailable.
-  // Use click as a fallback, without relying on a second event.
-  tab.addEventListener('click', () => {
-    if (window.bootstrap?.Tab) {
-      window.bootstrap.Tab.getOrCreateInstance(tab).show();
-    } else {
-      document.getElementById('listaSpesaPane')?.classList.remove('show', 'active');
-      document.getElementById('listaSpesaTab')?.classList.remove('active');
-      document.getElementById('verificaMenuPane')?.classList.add('show', 'active');
-      tab.classList.add('active');
-    }
-    load();
-  });
-  document.getElementById('listaSpesaTab')?.addEventListener('click', () => {
-    if (!window.bootstrap?.Tab) {
-      document.getElementById('verificaMenuPane')?.classList.remove('show', 'active');
-      tab.classList.remove('active');
-      document.getElementById('listaSpesaPane')?.classList.add('show', 'active');
-      document.getElementById('listaSpesaTab')?.classList.add('active');
-    }
-  });
+  function change(step){const d=new Date(week()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+step*7);picker.value=gf.dateToWeek(d.toISOString().slice(0,10));load();}
+  picker.onchange=load;
+  document.getElementById('verificaPrevWeekBtn').onclick=()=>change(-1);
+  document.getElementById('verificaNextWeekBtn').onclick=()=>change(1);
+  tab.addEventListener('click',()=>{if(window.bootstrap?.Tab)window.bootstrap.Tab.getOrCreateInstance(tab).show();load();});
+  document.addEventListener('gf-shopping-changed',()=>{if(active())load();});
 });
