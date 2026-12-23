@@ -12,6 +12,22 @@ document.addEventListener('DOMContentLoaded', () => {
   const promptTextarea = document.getElementById('generatedPrompt');
   const copyPromptBtn = document.getElementById('copyPromptBtn');
   let lastPayload = null;
+  let pickers = [];
+  const dishText = editForm?.querySelector('[name="piatto"]');
+  function setupPickers(item) {
+    const [main,...sides]=(item.piatto||'').split('\n');
+    const types=['principale','contorno'];
+    const refs=item.collegamenti||[];
+    const norm=s=>s.trim().toLocaleLowerCase('it-IT').replace(/\s+/g,' ');
+    const tokens=(item.piatto||'').split(/\r?\n|\s*\+\s*|\s*;\s*/).map(norm).filter(Boolean);
+    const complete=refs.length===tokens.length&&refs.every((r,i)=>norm(r.nome)===tokens[i])&&refs.every(r=>types.includes(r.tipo));
+    const values=complete?types.map(t=>refs.filter(r=>r.tipo===t).map(r=>r.nome).join(' + ')):[main,sides.join('\n')];
+    pickers=['weekMainPicker','weekSidePicker'].map((id,i)=>MenuDishPicker(document.getElementById(id),{
+      text:values[i], catalog:lastPayload.catalogo||[],
+      links:(item.collegamenti||[]).filter(l=>l.tipo===types[i]),
+      onChange:text=>{values[i]=text;dishText.value=values[1]?values.join('\n'):values[0];}
+    }));
+  }
 
   function render(items) {
     if (!grid) return;
@@ -44,7 +60,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const body = document.createElement('div');
       body.className = 'flex-grow-1 text-break small';
-      body.innerHTML = item.piatto ? item.piatto.replace(/\n/g, '<br>') : '<span class="text-muted">Nessun piatto</span>';
+      body.style.whiteSpace = 'pre-line';
+      body.textContent = item.piatto || 'Nessun piatto';
+      if (!item.piatto) body.classList.add('text-muted');
 
       const meta = document.createElement('div');
       meta.className = 'mt-2 d-flex flex-column gap-1';
@@ -187,7 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch('ajax/export_menu_spesa.php?week_start=' + encodeURIComponent(weekStart));
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'Esportazione non riuscita');
-      const rows = lastPayload.items.filter(item => (item.piatto || '').trim() !== '').map(item =>
+      const rows = data.menu.filter(item => (item.piatto || '').trim() !== '').map(item =>
         item.piatto.replace(/\n+/g, ' ').trim() + ' -' + (item.giorno || '').toLocaleLowerCase('it-IT').trim() + '-'
       );
       const recipes = (data.ricette || []).filter(r => (r.istruzioni || '').trim()).map(r =>
@@ -196,7 +214,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const missing = (data.non_associati || []).map(x => x.giorno + ': ' + x.piatto);
       const output = rows.join('\n') + (recipes.length ? '\n\nPreferenze familiari da rispettare per la lista della spesa:\n' + recipes.join('\n') : '') +
         (missing.length ? '\n\nPiatti senza ricetta configurata (usa ingredienti standard, senza inventare preferenze):\n' + missing.join('\n') : '');
-      await navigator.clipboard.writeText(output);
+      const targetData=(data.targets||[]).map(t=>({key:t.key,giorno:t.giorno,piatto:t.nome_piatto,tipo:t.tipo}));
+      const suffix=targetData.length?'\n\nPer importare collegamenti relazionali, genera il formato JSON {version:2,week_start,items:[{nome,quantita,note,target_keys:[...] }]}. Non inventare key; usare quelle qui riportate. Quantità totale per ingrediente condiviso.\n'+JSON.stringify({week_start:data.week_start,targets:targetData}):'';
+      await navigator.clipboard.writeText(output+suffix);
       if (exportMenuBtn) {
         exportMenuBtn.textContent = 'Copiato!';
         setTimeout(() => { exportMenuBtn.textContent = 'Esporta menù'; }, 1500);
@@ -206,12 +226,23 @@ document.addEventListener('DOMContentLoaded', () => {
 
   grid?.addEventListener('click', e => {
     const btn = e.target.closest('.edit-day-btn');
-    if (btn) openEditMenuModal({ id: btn.dataset.id, giorno: btn.dataset.giorno, piatto: btn.dataset.piatto });
+    if (btn) {
+      const item = lastPayload?.items.find(entry => String(entry.id) === btn.dataset.id);
+      if (!item) return;
+      openEditMenuModal(item);
+      setupPickers(item);
+    }
   });
 
   editForm?.addEventListener('submit', e => {
     e.preventDefault();
+    pickers.forEach(p=>p.flush());
+    const dirty=pickers.some(p=>p.dirty);
+    const selections=dirty?pickers.flatMap((p,i)=>p.items.flatMap((x,ordine)=>x.id_piatto?[{id_piatto:Number(x.id_piatto),tipo:i===0?'principale':'contorno',nome:x.nome,ordine}]:[])):[];
+
     const fd = new FormData(editForm);
+    fd.set('catalogo', JSON.stringify(selections));
+    if(dirty)fd.set('catalogo_completo','1');
     fetch('ajax/update_menu_cena.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => {
       if (res.success) {
         bootstrap.Modal.getInstance(document.getElementById('editMenuModal'))?.hide();
@@ -277,6 +308,7 @@ function openEditMenuModal(item) {
   if (form && modalEl) {
     form.reset();
     form.querySelector('[name="id"]').value = item?.id || '';
+    form.querySelector('[name="revision"]').value = item?.revision || '';
     form.querySelector('[name="giorno"]').value = item?.giorno || '';
     form.querySelector('[name="piatto"]').value = item?.piatto || '';
     new bootstrap.Modal(modalEl).show();

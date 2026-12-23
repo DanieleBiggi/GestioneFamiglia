@@ -3,7 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/bootstrap.php';
 api_method('GET');
 
-require_once __DIR__ . '/../../includes/menu_cene_master.php';
+require_once __DIR__ . '/../../includes/menu_cene_settimanale.php';
 require_once __DIR__ . '/menu_cene_edit_helper.php';
 
 /**
@@ -26,19 +26,13 @@ try {
     $weekStart = $start->format('Y-m-d');
     $weekEnd = $start->modify('+6 days')->format('Y-m-d');
 
+    $conn->begin_transaction();
     // Caricare la configurazione della famiglia esplicita, mai dalla sessione web.
-    $customMaster = food_config_read((int)$familyId, 'master');
-    $season = menu_cene_season($start);
-    $anchorDate = $customMaster['ciclo']['data_riferimento'] ?? '2026-09-14';
-    $anchorWeek = $customMaster['ciclo']['settimana_riferimento'] ?? 2;
-    $anchor = new DateTimeImmutable($anchorDate, new DateTimeZone('Europe/Rome'));
-    $weeksDiff = intdiv((int)$anchor->diff($start)->format('%r%a'), 7);
-    $cycleWeek = (($anchorWeek - 1 + $weeksDiff) % 4 + 4) % 4 + 1;
-    $master = $customMaster['stagioni'] ?? menu_cene_master();
-    $plan = $master[$season][$cycleWeek] ?? [];
+    $customMaster = menu_cene_effective_config($conn, (int)$familyId);
+    $plan = menu_cene_plan($start, $customMaster);
 
     $stmt = $conn->prepare(
-        'SELECT giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id ASC'
+        'SELECT id, giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id ASC'
     );
     $stmt->bind_param('is', $familyId, $weekStart);
     $stmt->execute();
@@ -47,31 +41,36 @@ try {
     $saved = [];
     foreach ($savedRows as $row) {
         $day = gf_menu_normalize_day((string)$row['giorno']);
-        if ($day !== null) $saved[$day] = $row['piatto'];
+        if ($day !== null) $saved[$day] = $row;
     }
 
     $days = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'];
     $items = [];
+    $links=menu_week_master_links($conn,(int)$familyId,$plan);
     foreach ($days as $i => $day) {
         $isSaved = array_key_exists($day, $saved);
+        if ($isSaved) $links[$day]=menu_week_links($conn,(int)$familyId,(int)$saved[$day]['id']);
         $items[] = [
             'giorno' => $day,
             'data' => $start->modify('+' . $i . ' days')->format('Y-m-d'),
-            'piatto' => $isSaved ? (string)$saved[$day] : menu_cene_format_dish($plan[$day] ?? []),
+            'piatto' => $isSaved ? (string)$saved[$day]['piatto'] : menu_cene_format_dish($plan['giorni'][$day] ?? []),
             'origine' => $isSaved ? 'salvato' : 'previsto_master'
         ];
     }
 
-    $recipes = food_config_match_recipes($items, food_config_recipes((int)$familyId));
+    $recipes = menu_week_match_recipes($conn,(int)$familyId,$items,$links);
+    $conn->commit();
     api_reply(200, [
         'success' => true,
         'week' => ['start'=>$weekStart, 'end'=>$weekEnd],
-        'plan' => ['stagione'=>$season, 'settimana_ciclo'=>$cycleWeek],
+        'plan' => ['stagione'=>$plan['stagione'], 'settimana_ciclo'=>$plan['settimana_menu']],
         'items' => $items,
+        'collegamenti' => $links,
         'ricette' => $recipes['ricette'],
         'non_associati' => $recipes['non_associati'],
         'notice' => 'I piatti con origine previsto_master non sono ancora salvati. La lettura non modifica il menù. Le ricette contengono istruzioni, non una lista strutturata di ingredienti e quantità.'
     ]);
 } catch (Throwable $e) {
+    $conn->rollback();
     api_json_error($e);
 }

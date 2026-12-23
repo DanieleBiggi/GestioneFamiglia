@@ -12,6 +12,10 @@ $stmt->bind_param('i', $idFamiglia);
 $stmt->execute();
 $res = $stmt->get_result();
 $canAdd = has_permission($conn, 'ajax:add_lista_spesa', 'insert');
+$canEdit = has_permission($conn, 'ajax:update_lista_spesa', 'update');
+$canDelete = has_permission($conn, 'ajax:delete_lista_spesa', 'delete');
+$canVerify = has_permission($conn, 'ajax:get_menu_cene', 'view');
+if(empty($_SESSION['spesa_csrf'])) $_SESSION['spesa_csrf']=bin2hex(random_bytes(32));
 ?>
 <div class="d-flex mb-3 justify-content-between">
   <h4>Lista spesa</h4>
@@ -37,7 +41,7 @@ $canAdd = has_permission($conn, 'ajax:add_lista_spesa', 'insert');
 </div>
 <div class="tab-pane fade" id="verificaMenuPane" role="tabpanel"><div class="input-group input-group-sm mb-3" style="max-width: 230px;"><button class="btn btn-outline-light" type="button" id="verificaPrevWeekBtn" aria-label="Settimana precedente"><i class="bi bi-chevron-left"></i></button><input type="week" class="form-control bg-dark text-white" id="verificaWeekPicker" aria-label="Seleziona settimana"><button class="btn btn-outline-light" type="button" id="verificaNextWeekBtn" aria-label="Settimana successiva"><i class="bi bi-chevron-right"></i></button></div><div id="verificaMenuContent"></div></div>
 </div>
-<?php if ($canAdd): ?>
+<?php if ($canAdd || $canEdit): ?>
 <div class="modal fade" id="listaModal" tabindex="-1">
   <div class="modal-dialog">
     <form class="modal-content bg-dark text-white" id="listaForm">
@@ -59,6 +63,13 @@ $canAdd = has_permission($conn, 'ajax:add_lista_spesa', 'insert');
           <label class="form-label">Note</label>
           <textarea name="note" class="form-control bg-secondary text-white" rows="2"></textarea>
         </div>
+        <?php if ($canVerify): ?>
+        <div class="border-top pt-3">
+          <label class="form-label" for="spesaAssociationWeek">Associa ai piatti della settimana</label>
+          <input id="spesaAssociationWeek" type="week" class="form-control bg-dark text-white mb-2">
+          <div id="spesaAssociationChoices" class="small"></div>
+        </div>
+        <?php endif; ?>
       </div>
       <div class="modal-footer">
         <button type="submit" class="btn btn-primary w-100">Salva</button>
@@ -76,7 +87,7 @@ $canAdd = has_permission($conn, 'ajax:add_lista_spesa', 'insert');
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label">Incolla il JSON generato dal plugin Lista della spesa. È supportato anche il formato precedente, un ingrediente per riga.</label>
+          <label class="form-label">Incolla il JSON generato dal plugin Lista della spesa (versione 1 o 2). È supportato anche il formato precedente, un ingrediente per riga.</label>
           <textarea name="items" class="form-control bg-secondary text-white" rows="5"></textarea>
         </div>
       </div>
@@ -87,7 +98,8 @@ $canAdd = has_permission($conn, 'ajax:add_lista_spesa', 'insert');
   </div>
 </div>
 <?php endif; ?>
-<script src="js/lista_spesa.js"></script>
+<script>window.GFShoppingPermissions=<?= json_encode(['add'=>$canAdd,'edit'=>$canEdit,'delete'=>$canDelete,'verify'=>$canVerify,'csrf'=>$_SESSION['spesa_csrf']]) ?>;</script>
 <script src="js/menu_week_shared.js"></script>
+<script src="js/lista_spesa.js"></script>
 <script src="js/verifica_menu_spesa.js"></script>
 <?php include 'includes/footer.php'; ?>

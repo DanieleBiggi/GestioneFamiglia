@@ -39,14 +39,19 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
       </div>
       <div class="modal-body">
         <input type="hidden" name="id">
+        <input type="hidden" name="revision">
         <div class="mb-3">
           <label class="form-label">Giorno</label>
           <input type="text" name="giorno" class="form-control bg-secondary text-white" readonly>
         </div>
         <div class="mb-3">
           <label class="form-label">Piatto</label>
-          <textarea name="piatto" class="form-control bg-secondary text-white" rows="3" placeholder="Inserisci il piatto per questo giorno"></textarea>
+          <input type="hidden" name="piatto">
+          <div id="weekMainPicker"></div>
+          <label class="form-label mt-2">Contorni</label>
+          <div id="weekSidePicker"></div>
         </div>
+
       </div>
       <div class="modal-footer">
         <button type="submit" class="btn btn-primary w-100">Salva</button>
@@ -98,5 +103,6 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
   const MENU_CENE_CAN_IMPORT = <?= $canImport ? 'true' : 'false' ?>;
 </script>
 <script src="js/menu_week_shared.js"></script>
+<script src="js/menu_autocomplete.js"></script>
 <script src="js/menu_cene.js"></script>
 <?php include 'includes/footer.php'; ?>
