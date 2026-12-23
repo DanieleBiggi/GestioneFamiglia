@@ -40,6 +40,7 @@ VALUES (101,'2020-01-06','Lunedi','  Piatto storico A  '),(202,'2020-01-06','Lun
 INSERT INTO lista_spesa (id_famiglia,nome) VALUES (101,'Spesa storica');
 SQL
 mysql_test < sql/migrations/20261124_menu_relazionale.sql
+mysql_test < sql/migrations/20261223_menu_settimanale.sql
 mysql_test < sql/mcp_oauth.sql
 
 git ls-files -z '*.php' | "$php_bin" -r '
@@ -56,6 +57,7 @@ git ls-files -z '*.php' | "$php_bin" -r '
     }
 '
 node --check js/menu_cene_config.js
+node --check js/menu_cene.js
 node --check js/salvadanaio_dettaglio.js
 
 mkdir -p "$temp/www/Gestionale25" "$temp/sessions"

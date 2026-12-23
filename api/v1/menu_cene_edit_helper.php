@@ -103,3 +103,27 @@ function gf_menu_diff(array $before,array $after):array {
 function gf_menu_hash(array $data):string {
     return hash('sha256',json_encode($data,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));
 }
+
+/** Replay operations on existing references; new REST/MCP text is intentionally unlinked. */
+function gf_menu_change_links(array $days,array $links,array $actions):array {
+    foreach($actions as $action) {
+        $updated=gf_menu_change($days,[$action],false);
+        $day=$action['giorno']; $other=$action['altro_giorno']??null;
+        $part=$action['parte']??null;
+        if($action['azione']==='scambia' && $part===null) {
+            [$links[$day],$links[$other]]=[$links[$other],$links[$day]];
+        } elseif($action['azione']==='scambia') {
+            $type=$part==='cena'?'principale':'contorno';
+            $a=$links[$day]; $b=$links[$other];
+            $same=static fn($r)=>$r['tipo']===$type;
+            $different=static fn($r)=>$r['tipo']!==$type;
+            $links[$day]=array_merge(array_values(array_filter($a,$different)),array_values(array_filter($b,$same)));
+            $links[$other]=array_merge(array_values(array_filter($b,$different)),array_values(array_filter($a,$same)));
+            foreach([$day,$other] as $d) $links[$d]=menu_week_reconcile($updated[$d],$links[$d]);
+        } elseif($updated[$day]!==$days[$day]) {
+            $links[$day]=menu_week_reconcile($updated[$day],$links[$day]);
+        }
+        $days=$updated;
+    }
+    return $links;
+}

@@ -2,7 +2,7 @@ name: Menù relazionale PHP 8.3 e MySQL 5.6
 on:
   pull_request:
   push:
-    branches: [feature/menu-relazionale]
+    branches: [feature/menu-relazionale, feature/menu-settimanale-catalogo]
   workflow_dispatch:
 
 permissions:
@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
       - name: Installa Playwright per l'editor web
-        run: npm install --prefix "$RUNNER_TEMP/menu-browser" --no-audit --no-fund playwright@1.60.0
+        run: npm install --prefix "$RUNNER_TEMP/menu-browser" --no-audit --no-fund playwright@1.60.0 bootstrap@5.3.0
       - name: Collaudo applicativo
         run: |
           export NODE_PATH="$RUNNER_TEMP/menu-browser/node_modules"

@@ -3,7 +3,7 @@ header('Content-Type: application/json');
 include '../includes/session_check.php';
 include '../includes/db.php';
 require_once '../includes/permissions.php';
-require_once '../includes/menu_cene_master.php';
+require_once '../includes/menu_cene_settimanale.php';
 require_once '../api/v1/menu_cene_edit_helper.php';
 $conn->set_charset('utf8mb4');
 
@@ -87,6 +87,7 @@ try {
     // Serialize generation and master changes for this family.
     menu_rel_lock_family($conn, $idFamiglia);
     $planInfo = menu_cene_plan($startOfWeek, menu_cene_effective_config($conn, $idFamiglia));
+    $masterLinks = menu_week_master_links($conn, $idFamiglia, $planInfo);
     // Carica esclusivamente il menu della settimana selezionata.
     $menu = [];
     $stmt = $conn->prepare('SELECT id, giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ? ORDER BY id ASC');
@@ -110,9 +111,17 @@ try {
         $dish = menu_cene_format_dish($planInfo['giorni'][$day] ?? []);
         $insert->bind_param('isss', $idFamiglia, $startCurrent, $day, $dish);
         $insert->execute();
-        $menu[$day] = ['id' => $conn->insert_id, 'giorno' => $day, 'piatto' => $dish];
+        $menuId = (int)$conn->insert_id;
+        menu_week_write_links($conn, $idFamiglia, $menuId, $masterLinks[$day] ?? []);
+        $menu[$day] = ['id' => $menuId, 'giorno' => $day, 'piatto' => $dish];
     }
     $insert->close();
+    foreach ($menu as &$item) {
+        $item['collegamenti'] = menu_week_links($conn, $idFamiglia, $item['id']);
+        $item['revision'] = menu_week_revision($item['piatto'], $item['collegamenti']);
+    }
+    unset($item);
+    $catalog = menu_week_catalog($conn, $idFamiglia);
     $conn->commit();
 } catch (Throwable $e) {
     $conn->rollback();
@@ -199,6 +208,7 @@ foreach ($days as $index => $day) {
 echo json_encode([
     'success' => true,
     'items' => $ordered,
+    'catalogo' => $catalog,
     'generated' => $generated,
     'menuPlan' => [
         'season' => $planInfo['stagione'],

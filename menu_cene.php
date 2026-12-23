@@ -39,6 +39,7 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
       </div>
       <div class="modal-body">
         <input type="hidden" name="id">
+        <input type="hidden" name="revision">
         <div class="mb-3">
           <label class="form-label">Giorno</label>
           <input type="text" name="giorno" class="form-control bg-secondary text-white" readonly>
@@ -46,6 +47,18 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
         <div class="mb-3">
           <label class="form-label">Piatto</label>
           <textarea name="piatto" class="form-control bg-secondary text-white" rows="3" placeholder="Inserisci il piatto per questo giorno"></textarea>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="catalogSearch">Suggerimenti dal catalogo</label>
+          <input id="catalogSearch" class="form-control bg-secondary text-white mb-2" type="search" placeholder="Cerca un piatto">
+          <select id="catalogDish" class="form-select bg-secondary text-white mb-2" aria-label="Piatto dal catalogo"></select>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="replace" data-catalog-type="principale">Sostituisci cena</button>
+            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="add" data-catalog-type="principale">Aggiungi alla cena</button>
+            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="replace" data-catalog-type="contorno">Sostituisci contorno</button>
+            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="add" data-catalog-type="contorno">Aggiungi al contorno</button>
+          </div>
+          <div class="form-text text-light">Puoi anche modificare direttamente il testo. Prima riga: cena; righe successive: contorno.</div>
         </div>
       </div>
       <div class="modal-footer">

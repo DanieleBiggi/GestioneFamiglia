@@ -12,6 +12,58 @@ document.addEventListener('DOMContentLoaded', () => {
   const promptTextarea = document.getElementById('generatedPrompt');
   const copyPromptBtn = document.getElementById('copyPromptBtn');
   let lastPayload = null;
+  let selections = [];
+  const catalogSearch = document.getElementById('catalogSearch');
+  const catalogDish = document.getElementById('catalogDish');
+  const dishText = editForm?.querySelector('[name="piatto"]');
+  const norm = text => text.trim().toLocaleLowerCase('it-IT').replace(/\s+/g, ' ');
+  function parts(text) {
+    const [main, ...side] = text.split('\n');
+    return [main, side.join('\n')];
+  }
+  function tokens(text) { return text.split(/\r?\n|\s*\+\s*|\s*;\s*/).map(norm).filter(Boolean); }
+  function refreshCatalog() {
+    if (!catalogDish) return;
+    const search = norm(catalogSearch.value);
+    const previous = catalogDish.value;
+    catalogDish.replaceChildren(new Option('Seleziona un piatto', ''));
+    for (const dish of lastPayload?.catalogo || []) {
+      if (norm(dish.nome).includes(search)) catalogDish.add(new Option(dish.nome, dish.id_piatto));
+    }
+    if ([...catalogDish.options].some(o => o.value === previous)) catalogDish.value = previous;
+    editForm.querySelectorAll('[data-catalog-action]').forEach(button => { button.disabled = !catalogDish.value; });
+  }
+  function pruneSelections() {
+    const lines = parts(dishText.value);
+    const available = { principale: tokens(lines[0]), contorno: tokens(lines[1]) };
+    selections = selections.filter(item => {
+      const index = available[item.tipo].indexOf(norm(item.nome));
+      if (index < 0) return false;
+      available[item.tipo].splice(index, 1);
+      return true;
+    });
+  }
+  catalogSearch?.addEventListener('input', refreshCatalog);
+  catalogDish?.addEventListener('change', () => {
+    editForm.querySelectorAll('[data-catalog-action]').forEach(button => { button.disabled = !catalogDish.value; });
+  });
+  dishText?.addEventListener('input', pruneSelections);
+  editForm?.querySelectorAll('[data-catalog-action]').forEach(button => button.addEventListener('click', () => {
+    const selected = (lastPayload?.catalogo || []).find(dish => String(dish.id_piatto) === catalogDish.value);
+    if (!selected) return;
+    const type = button.dataset.catalogType;
+    const index = type === 'principale' ? 0 : 1;
+    const lines = parts(dishText.value);
+    if (button.dataset.catalogAction === 'replace') {
+      lines[index] = selected.nome;
+      selections = selections.filter(item => item.tipo !== type);
+    } else {
+      lines[index] = [lines[index].trim(), selected.nome].filter(Boolean).join(' + ');
+    }
+    dishText.value = lines[1] ? lines.join('\n') : lines[0];
+    selections.push({ id_piatto: selected.id_piatto, nome: selected.nome, tipo: type });
+    pruneSelections();
+  }));
 
   function render(items) {
     if (!grid) return;
@@ -44,7 +96,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const body = document.createElement('div');
       body.className = 'flex-grow-1 text-break small';
-      body.innerHTML = item.piatto ? item.piatto.replace(/\n/g, '<br>') : '<span class="text-muted">Nessun piatto</span>';
+      body.style.whiteSpace = 'pre-line';
+      body.textContent = item.piatto || 'Nessun piatto';
+      if (!item.piatto) body.classList.add('text-muted');
 
       const meta = document.createElement('div');
       meta.className = 'mt-2 d-flex flex-column gap-1';
@@ -187,7 +241,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const response = await fetch('ajax/export_menu_spesa.php?week_start=' + encodeURIComponent(weekStart));
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || 'Esportazione non riuscita');
-      const rows = lastPayload.items.filter(item => (item.piatto || '').trim() !== '').map(item =>
+      const rows = data.menu.filter(item => (item.piatto || '').trim() !== '').map(item =>
         item.piatto.replace(/\n+/g, ' ').trim() + ' -' + (item.giorno || '').toLocaleLowerCase('it-IT').trim() + '-'
       );
       const recipes = (data.ricette || []).filter(r => (r.istruzioni || '').trim()).map(r =>
@@ -206,12 +260,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
   grid?.addEventListener('click', e => {
     const btn = e.target.closest('.edit-day-btn');
-    if (btn) openEditMenuModal({ id: btn.dataset.id, giorno: btn.dataset.giorno, piatto: btn.dataset.piatto });
+    if (btn) {
+      const item = lastPayload?.items.find(entry => String(entry.id) === btn.dataset.id);
+      if (!item) return;
+      selections = [];
+      openEditMenuModal(item);
+      refreshCatalog();
+    }
   });
 
   editForm?.addEventListener('submit', e => {
     e.preventDefault();
+    pruneSelections();
     const fd = new FormData(editForm);
+    fd.set('catalogo', JSON.stringify(selections.map(({id_piatto,tipo}) => ({id_piatto,tipo}))));
     fetch('ajax/update_menu_cena.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => {
       if (res.success) {
         bootstrap.Modal.getInstance(document.getElementById('editMenuModal'))?.hide();
@@ -277,6 +339,7 @@ function openEditMenuModal(item) {
   if (form && modalEl) {
     form.reset();
     form.querySelector('[name="id"]').value = item?.id || '';
+    form.querySelector('[name="revision"]').value = item?.revision || '';
     form.querySelector('[name="giorno"]').value = item?.giorno || '';
     form.querySelector('[name="piatto"]').value = item?.piatto || '';
     new bootstrap.Modal(modalEl).show();

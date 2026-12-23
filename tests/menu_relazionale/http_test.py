@@ -301,6 +301,95 @@ def run():
     assert request(week_path, family="family-a")["items"] == weeks[0]["items"]
     sql(f"UPDATE menu_cene_master SET attivo=1 WHERE id_famiglia=101 AND id_master={int(active_id)}")
     assert monday(api("menu_cene_master.php")["master"])["cena"] == "MCP libero 🍋"
+    # PR 2: exact master occurrences, length limit, family isolation.
+    first = weeks[0]["items"][0]
+    assert [(r["nome"],r["tipo"]) for r in first["collegamenti"]] == [
+        ("Libero","principale"),("tè","principale"),("MELA","principale"),("Zucchine","contorno")]
+    assert len(weeks[0]["items"][1]["collegamenti"][0]["nome"]) == 500
+    assert [r["tipo"] for r in weeks[0]["items"][2]["collegamenti"]][:2] == ["principale","principale"]
+    assert {r["id_piatto"] for r in weeks[0]["catalogo"]}.isdisjoint(
+        {r["id_piatto"] for r in b_week["catalogo"]})
+    foreign = b_week["catalogo"][0]["id_piatto"]
+    dish_id = first["collegamenti"][0]["id_piatto"]
+    row_id = first["id"]
+    def edit(row, text, selection=None, status=200, family="family-a"):
+        return request("ajax/update_menu_cena.php", family=family, status=status, form={
+            "id":row["id"], "piatto":text, "revision":row["revision"],
+            "catalogo":json.dumps(selection or [])})
+    assert not edit(first,"Libero",[{"id_piatto":foreign,"tipo":"principale"}],422)["success"]
+    assert not edit(first,"Libero",status=404,family="family-b")["success"]
+    assert request(week_path,family="family-a")["items"][0]==first
+
+    # Recipe association is deliberately different from the displayed name.
+    sql(f"UPDATE piatti SET id_ricetta=(SELECT id_ricetta FROM ricette WHERE id_famiglia=101 AND codice='pasta') WHERE id_piatto={dish_id}")
+    for result in (api("menu_cene.php?week_start=2026-09-14"),
+                   mcp("leggi_menu_settimanale",{"week_start":"2026-09-14"}),
+                   request("ajax/export_menu_spesa.php?week_start=2026-09-14",family="family-a")):
+        assert any(r["id"]=="pasta" and r["istruzioni"]=="Istruzioni aggiornate" for r in result["ricette"]),result
+        assert not any(r["piatto"]=="Libero" for r in result["non_associati"])
+    sql(f"UPDATE piatti SET id_ricetta=NULL WHERE id_piatto={dish_id}")
+    sql("CREATE TRIGGER fail_generation BEFORE INSERT ON menu_cene_piatti FOR EACH ROW "
+        "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced generation rollback'")
+    assert not request("ajax/get_menu_cene.php?week_start=2026-10-12",family="family-a",status=500)["success"]
+    sql("DROP TRIGGER fail_generation")
+    assert sql("SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='2026-10-12'")=="0"
+    # Missing days re-generated with current master IDs; existing ones untouched.
+    missing_id=weeks[0]["items"][4]["id"]
+    sql(f"DELETE FROM menu_cene_settimanale WHERE id={missing_id}")
+    partial=request(week_path,family="family-a")
+    assert not partial["generated"] and partial["items"][4]["collegamenti"]
+    assert partial["items"][0]==first
+    # Explicit selection, stale revision, free text, failure rollback.
+    pasta_id=next(r["id_piatto"] for r in partial["catalogo"] if r["nome"]=="Pasta")
+    selection=[{"id_piatto":pasta_id,"tipo":"principale"}]
+    assert edit(first,"Pasta",selection)["success"]
+    chosen=request(week_path,family="family-a")["items"][0]
+    assert chosen["piatto"]=="Pasta" and chosen["collegamenti"]==[
+        {"id_piatto":pasta_id,"nome":"Pasta","tipo":"principale","ordine":0}]
+    assert not edit(first,"Sovrascrittura",status=409)["success"]
+    sql("CREATE TRIGGER fail_week_link BEFORE INSERT ON menu_cene_piatti FOR EACH ROW "
+        "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='forced weekly rollback'")
+    assert not edit(chosen,"Libero",[{"id_piatto":dish_id,"tipo":"principale"}],500)["success"]
+    sql("DROP TRIGGER fail_week_link")
+    assert request(week_path,family="family-a")["items"][0]==chosen
+    assert edit(chosen,"Testo libero")["success"]
+    free=request(week_path,family="family-a")["items"][0]
+    assert free["piatto"]=="Testo libero" and free["collegamenti"]==[]
+    assert edit(free,"Pasta")["success"]
+    # Typed names still use fallback and do not silently acquire a link.
+    assert request(week_path,family="family-a")["items"][0]["collegamenti"]==[]
+    assert any(r["id"]=="pasta" for r in api("menu_cene.php?week_start=2026-09-14")["ricette"])
+    # REST/MCP materialization and swap maintain master links and clear edited text.
+    monday_fresh="2026-09-28"
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE week_start='{monday_fresh}'")=="0"
+    assert all(r["origine"]=="previsto_master" for r in api(f"menu_cene.php?week_start={monday_fresh}")["items"])
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE week_start='{monday_fresh}'")=="0"
+    payload={"ambito":"settimana","week_start":monday_fresh,"operazioni":[
+        {"azione":"sostituisci","giorno":"Lunedì","piatto":"Piatto nuovo via MCP"}]}
+    preview=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
+    assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=preview["expected_hash"]),
+        "confirm":True,"request_id":"pr2-week-mcp-01"})["aggiornato"]
+    fresh_path=f"ajax/get_menu_cene.php?week_start={monday_fresh}"
+    fresh=request(fresh_path,family="family-a")["items"]
+    assert fresh[0]["piatto"].startswith("Piatto nuovo via MCP")
+    assert all(r["tipo"]=="contorno" for r in fresh[0]["collegamenti"])
+    assert fresh[1]["collegamenti"]
+    payload["operazioni"]=[{"azione":"scambia","giorno":"Martedì","altro_giorno":"Venerdì"}]
+    preview=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=preview["expected_hash"]),"pr2-week-swap-01")["aggiornato"]
+    swapped=request(fresh_path,family="family-a")["items"]
+    assert swapped[1]["collegamenti"]==fresh[4]["collegamenti"]
+    assert swapped[4]["collegamenti"]==fresh[1]["collegamenti"]
+    # Import remains text-only, clearing old references, without altering groceries.
+    assert request("ajax/import_menu_cene.php",family="family-a",form={
+        "week_start":monday_fresh,"items":"Pasta\nA\nB\nC\nD"})["success"]
+    assert all(not r["collegamenti"] for r in request(fresh_path,family="family-a")["items"])
+    # Use administrator test permissions for the browser fixture after OAuth setup.
+    sql("UPDATE utenti2famiglie SET userlevelid=-1 WHERE id_utente=1 AND id_famiglia=101")
+    if os.environ.get("GF_MENU_BROWSER"):
+        subprocess.run(["node", str(Path(__file__).with_name("weekly_browser.cjs"))], check=True)
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: collegamenti settimanali, catalogo, testo storico, REST/MCP, concorrenza e rollback")
     print("OK: migrazione, attivazione, editor web, generazione concorrente, REST, MCP, isolamento, rollback e dati storici")
 
 

@@ -3,7 +3,7 @@ header('Content-Type: application/json');
 include '../includes/session_check.php';
 include '../includes/db.php';
 require_once '../includes/permissions.php';
-require_once '../includes/menu_cene_relazionale.php';
+require_once '../includes/menu_cene_settimanale.php';
 $conn->set_charset('utf8mb4');
 
 if (!has_permission($conn, 'ajax:update_menu_cena', 'update')) {
@@ -13,10 +13,11 @@ if (!has_permission($conn, 'ajax:update_menu_cena', 'update')) {
 }
 
 $id = (int)($_POST['id'] ?? 0);
-$piatto = trim($_POST['piatto'] ?? '');
+$raw = $_POST['piatto'] ?? '';
+$piatto = is_string($raw) ? $raw : '';
 $idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
 
-if (!$id || !$idFamiglia) {
+if (!$id || !$idFamiglia || !is_string($raw)) {
     echo json_encode(['success' => false, 'error' => 'Dati non validi']);
     exit;
 }
@@ -24,12 +25,33 @@ if (!$id || !$idFamiglia) {
 $conn->begin_transaction();
 try {
     menu_rel_lock_family($conn, $idFamiglia);
+    $q = $conn->prepare('SELECT piatto FROM menu_cene_settimanale WHERE id=? AND id_famiglia=? FOR UPDATE');
+    $q->bind_param('ii',$id,$idFamiglia); $q->execute();
+    $row=$q->get_result()->fetch_assoc(); $q->close();
+    if (!$row) { $conn->rollback(); http_response_code(404); echo json_encode(['success'=>false,'error'=>'Giorno non trovato']); exit; }
+    $old = menu_week_links($conn,$idFamiglia,$id);
+    $revision = $_POST['revision'] ?? null;
+    if ($revision !== null && (!is_string($revision) || !hash_equals(menu_week_revision((string)$row['piatto'],$old),$revision))) {
+        $conn->rollback(); http_response_code(409);
+        echo json_encode(['success'=>false,'error'=>'Menù modificato: ricarica la settimana']); exit;
+    }
+    $catalogo = $_POST['catalogo'] ?? '[]';
+    if (!is_string($catalogo)) throw new InvalidArgumentException('Catalogo non valido');
+    $choices = json_decode($catalogo, true, 32, JSON_THROW_ON_ERROR);
+    if (!is_array($choices)) throw new InvalidArgumentException('Selezioni non valide');
+    $selected = menu_week_selections($conn,$idFamiglia,$choices);
+    $links = $piatto === (string)$row['piatto'] && !$selected ? $old :
+        menu_week_reconcile(menu_week_text_parts($piatto),array_merge($selected,$old));
     $stmt = $conn->prepare('UPDATE menu_cene_settimanale SET piatto = ? WHERE id = ? AND id_famiglia = ?');
     $stmt->bind_param('sii', $piatto, $id, $idFamiglia);
     $stmt->execute();
     $stmt->close();
+    menu_week_write_links($conn,$idFamiglia,$id,$links);
     $conn->commit();
     echo json_encode(['success' => true]);
+} catch (InvalidArgumentException | JsonException $e) {
+    $conn->rollback(); http_response_code(422);
+    echo json_encode(['success'=>false,'error'=>'Selezione catalogo non valida']);
 } catch (Throwable $e) {
     $conn->rollback();
     error_log('Modifica cena: ' . $e->getMessage());

@@ -1,0 +1,56 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const { chromium } = require('playwright');
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.GF_MENU_BROWSER });
+  try {
+    const origin='http://127.0.0.1:38081';
+    const context=await browser.newContext({serviceWorkers:'block'});
+    await context.route('**/*', route => {
+      const url=route.request().url();
+      if (new URL(url).origin===origin) return route.continue();
+      if (url.endsWith('/bootstrap.bundle.min.js')) return route.fulfill({contentType:'application/javascript',body:fs.readFileSync(require.resolve('bootstrap/dist/js/bootstrap.bundle.min.js'))});
+      if (url.endsWith('/bootstrap.min.css')) return route.fulfill({contentType:'text/css',body:fs.readFileSync(require.resolve('bootstrap/dist/css/bootstrap.min.css'))});
+      return route.abort();
+    });
+    await context.addCookies([{name:'PHPSESSID',value:'family-a',url:origin}]);
+    const page=await context.newPage();
+    await page.goto(origin+'/Gestionale25/menu_cene.php');
+    await page.locator('.menu-card').first().waitFor();
+    await page.locator('#weekPicker').fill('2026-W39');
+    await page.locator('#weekPicker').dispatchEvent('change');
+    await page.getByText(/Settimana 39/).waitFor();
+    const card=page.locator('.menu-card').filter({hasText:'Lunedì'});
+    await card.locator('.edit-day-btn').click();
+    await page.locator('#catalogSearch').fill('Pasta');
+    const choice=page.locator('#catalogDish').locator('option').filter({hasText:/^Pasta$/});
+    const id=await choice.getAttribute('value');
+    assert.ok(id);
+    await page.locator('#catalogDish').selectOption(id);
+    await page.getByRole('button',{name:'Sostituisci cena'}).click();
+    assert.match(await page.locator('[name=piatto]').first().inputValue(),/^Pasta(?:\n|$)/);
+    const save=async()=>{
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>r.url().endsWith('/ajax/update_menu_cena.php')),
+        page.locator('#editMenuForm').getByRole('button',{name:'Salva',exact:true}).click()
+      ]);
+      assert.equal((await response.json()).success,true);
+      await page.locator('#editMenuModal').waitFor({state:'hidden'});
+    };
+    await save();
+    await card.getByText('Pasta',{exact:false}).waitFor();
+    await page.reload();
+    await card.locator('.edit-day-btn').click();
+    assert.match(await page.locator('#editMenuForm [name=piatto]').inputValue(),/^Pasta(?:\n|$)/);
+    const rowId=await page.locator('#editMenuForm [name=id]').inputValue();
+    const week=await page.evaluate(()=>fetch('ajax/get_menu_cene.php?week_start=2026-09-21').then(r=>r.json()));
+    const row=week.items.find(r=>String(r.id)===rowId);
+    assert.ok(row.collegamenti.some(r=>String(r.id_piatto)===id));
+    await page.locator('#editMenuForm [name=piatto]').fill('Testo libero browser');
+    await save();
+    const after=await page.evaluate(()=>fetch('ajax/get_menu_cene.php?week_start=2026-09-21').then(r=>r.json()));
+    assert.deepEqual(after.items.find(r=>String(r.id)===rowId).collegamenti,[]);
+    console.log('OK: editor settimanale Chromium, catalogo, persistenza e testo libero');
+  } finally { await browser.close(); }
+})().catch(err=>{console.error(err);process.exitCode=1;});

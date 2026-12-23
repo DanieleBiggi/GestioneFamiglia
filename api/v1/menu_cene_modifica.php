@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/bootstrap.php';
-require_once __DIR__.'/../../includes/menu_cene_master.php';
+require_once __DIR__.'/../../includes/menu_cene_settimanale.php';
 require_once __DIR__.'/menu_cene_edit_helper.php';
 api_method('POST');
 
@@ -30,12 +30,15 @@ function gf_menu_week_state(mysqli $db,int $family,DateTimeImmutable $start,arra
     $q->bind_param('is',$family,$week);$q->execute();$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
     $saved=[];foreach($rows as $row) { $day=gf_menu_normalize_day((string)$row['giorno']); if($day!==null)$saved[$day]=$row; }
     $days=[];$origin=[];
+    $links=menu_week_master_links($db,$family,['stagione'=>$plan['stagione'],'settimana_menu'=>$plan['settimana_ciclo']]);
     foreach(GF_MENU_DAYS as $day) {
         $has=array_key_exists($day,$saved);
         $days[$day]=$has?gf_menu_parts((string)$saved[$day]['piatto']):($master[$day]??['cena'=>'','contorno'=>'']);
+        if($has) $links[$day]=menu_week_links($db,$family,(int)$saved[$day]['id']);
+        $links[$day]=$links[$day]??[];
         $origin[$day]=$has?'salvato':'previsto_master';
     }
-    return ['giorni'=>$days,'origine'=>$origin,'piano'=>$plan,'righe'=>$saved];
+    return ['giorni'=>$days,'origine'=>$origin,'piano'=>$plan,'righe'=>$saved,'links'=>$links];
 }
 try {
     $body=api_body();
@@ -76,7 +79,7 @@ try {
             $state=gf_menu_week_state($conn,(int)$familyId,$start,$config);
             $before=$state['giorni'];
             $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'week_start'=>$start->format('Y-m-d'),
-                'giorni'=>$before,'origine'=>$state['origine'],'master_hash'=>gf_menu_hash($config)];
+                'giorni'=>$before,'origine'=>$state['origine'],'master_hash'=>gf_menu_hash($config),'links'=>$state['links']];
         } else {
             $before=$config['stagioni'][$season][$cycle]??null;
             if (!is_array($before)) throw new InvalidArgumentException('Master incompleto');
@@ -88,6 +91,14 @@ try {
         }
         $after=gf_menu_change($before,$actions,$scope==='master');
         $diff=gf_menu_diff($before,$after);
+        if($scope==='settimana') {
+            $afterLinks=gf_menu_change_links($before,$state['links'],$actions);
+            foreach(GF_MENU_DAYS as $day) {
+                if($before[$day]===$after[$day] && $state['links'][$day]!==$afterLinks[$day])
+                    $diff[]=['giorno'=>$day,'prima'=>gf_menu_format($before[$day]),'dopo'=>gf_menu_format($after[$day]),
+                        'parti_precedenti'=>$before[$day],'parti_nuove'=>$after[$day]];
+            }
+        }
         $report=['ambito'=>$scope,'week_start'=>$scope==='settimana'?$start->format('Y-m-d'):null,
             'stagione'=>$scope==='master'?$season:$state['piano']['stagione'],
             'settimana_ciclo'=>$scope==='master'?$cycle:$state['piano']['settimana_ciclo'],
@@ -112,10 +123,13 @@ try {
                     if (!isset($state['righe'][$day])) {
                         $insert->bind_param('isss', $familyId, $week, $day, $dish);
                         $insert->execute();
-                    } elseif ($after[$day] !== $before[$day]) {
+                        menu_week_write_links($conn,(int)$familyId,(int)$conn->insert_id,$afterLinks[$day]??[]);
+                    } elseif ($after[$day] !== $before[$day] || $afterLinks[$day] !== $state['links'][$day]) {
                         $rowId = (int)$state['righe'][$day]['id'];
+                        if($after[$day]===$before[$day]) $dish=(string)$state['righe'][$day]['piatto'];
                         $update->bind_param('sii', $dish, $familyId, $rowId);
                         $update->execute();
+                        menu_week_write_links($conn,(int)$familyId,$rowId,$afterLinks[$day]??[]);
                     }
                 }
                 $insert->close();
