@@ -16,8 +16,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const dishText = editForm?.querySelector('[name="piatto"]');
   function setupPickers(item) {
     const [main,...sides]=(item.piatto||'').split('\n');
-    const values=[main,sides.join('\n')];
     const types=['principale','contorno'];
+    const refs=item.collegamenti||[];
+    const norm=s=>s.trim().toLocaleLowerCase('it-IT').replace(/\s+/g,' ');
+    const tokens=(item.piatto||'').split(/\r?\n|\s*\+\s*|\s*;\s*/).map(norm).filter(Boolean);
+    const complete=refs.length===tokens.length&&refs.every((r,i)=>norm(r.nome)===tokens[i])&&refs.every(r=>types.includes(r.tipo));
+    const values=complete?types.map(t=>refs.filter(r=>r.tipo===t).map(r=>r.nome).join(' + ')):[main,sides.join('\n')];
     pickers=['weekMainPicker','weekSidePicker'].map((id,i)=>MenuDishPicker(document.getElementById(id),{
       text:values[i], catalog:lastPayload.catalogo||[],
       links:(item.collegamenti||[]).filter(l=>l.tipo===types[i]),
@@ -231,9 +235,12 @@ document.addEventListener('DOMContentLoaded', () => {
   editForm?.addEventListener('submit', e => {
     e.preventDefault();
     pickers.forEach(p=>p.flush());
-    const selections=pickers.flatMap((p,i)=>p.items.filter(x=>x.id_piatto&&!x.existing).map(x=>({id_piatto:Number(x.id_piatto),tipo:i===0?"principale":"contorno"})));
+    const dirty=pickers.some(p=>p.dirty);
+    const selections=dirty?pickers.flatMap((p,i)=>p.items.flatMap((x,ordine)=>x.id_piatto?[{id_piatto:Number(x.id_piatto),tipo:i===0?'principale':'contorno',nome:x.nome,ordine}]:[])):[];
+
     const fd = new FormData(editForm);
-    fd.set('catalogo', JSON.stringify(selections.map(({id_piatto,tipo}) => ({id_piatto,tipo}))));
+    fd.set('catalogo', JSON.stringify(selections));
+    if(dirty)fd.set('catalogo_completo','1');
     fetch('ajax/update_menu_cena.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => {
       if (res.success) {
         bootstrap.Modal.getInstance(document.getElementById('editMenuModal'))?.hide();

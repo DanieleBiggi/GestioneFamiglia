@@ -24,7 +24,7 @@ window.MenuDishPicker = function(root, {text='',catalog=[],links=[],onChange=()=
       chips.append(chip);
     });
   }
-  function add(item){if(!item.nome.trim())return;items.push(item);input.value='';list.hidden=true;renderChips();emit();input.focus();}
+  function add(item){if(!item.nome.trim())return;if(item.id_piatto)items.push(item);else items.push(...item.nome.split(/\r?\n|\s*\+\s*|\s*;\s*/).map(nome=>({nome:nome.trim()})).filter(x=>x.nome));input.value='';list.hidden=true;renderChips();emit();input.focus();}
   function show(reset=true){
     if(reset)cursor=0;
     const search=norm(input.value);

@@ -4,13 +4,14 @@ require_once '../includes/session_check.php';
 require_once '../includes/db.php';
 require_once '../includes/permissions.php';
 require_once '../includes/menu_catalogo.php';
+$conn->set_charset('utf8mb4');
 $family=(int)($_SESSION['id_famiglia_gestione']??0);
 $post=$_SERVER['REQUEST_METHOD']==='POST';
 if(!$family||!has_permission($conn,'page:menu_cene_config.php',$post?'update':'view')) {
     http_response_code(403); echo json_encode(['success'=>false,'error'=>'Accesso negato']); exit;
 }
 try {
-    if(!$post) { echo json_encode(['success'=>true]+mc_catalog($conn,$family)); exit; }
+    if(!$post) { echo json_encode(['success'=>true]+mc_catalog($conn,$family),JSON_THROW_ON_ERROR); exit; }
     $token=$_POST['csrf_token']??'';
     if(!is_string($token)||empty($_SESSION['menu_config_csrf'])||!hash_equals($_SESSION['menu_config_csrf'],$token)) {
         http_response_code(403); echo json_encode(['success'=>false,'error'=>'Sessione scaduta']); exit;

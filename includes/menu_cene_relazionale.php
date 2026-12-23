@@ -49,6 +49,7 @@ function menu_rel_save(mysqli $db,int $familyId,array $data): int {
     $q->bind_param('issi',$familyId,$year,$anchor,$weekRef);
     $q->execute(); $masterId=$db->insert_id; $q->close();
     $dish=$db->prepare('INSERT INTO piatti(id_famiglia,nome,nome_hash) VALUES(?,?,?) ON DUPLICATE KEY UPDATE id_piatto=LAST_INSERT_ID(id_piatto)');
+    $check=$db->prepare('SELECT attivo FROM piatti WHERE id_piatto=? AND id_famiglia=?');
     $slot=$db->prepare('INSERT INTO menu_cene_master_piatti(id_master,id_piatto,stagione,settimana,giorno,tipo,ordine,testo_originale) VALUES(?,?,?,?,?,?,?,?)');
     foreach (['Estivo','Invernale'] as $season)
         foreach (range(1,4) as $week)
@@ -60,12 +61,14 @@ function menu_rel_save(mysqli $db,int $familyId,array $data): int {
                         $hash=hash('sha256',food_config_norm($name));
                         $dish->bind_param('iss',$familyId,$name,$hash);
                         $dish->execute(); $dishId=$db->insert_id;
+                        $check->bind_param('ii',$dishId,$familyId);$check->execute();
+                        if(!(int)($check->get_result()->fetch_assoc()['attivo']??0)) throw new InvalidArgumentException('Piatto archiviato: riattivarlo prima di inserirlo nel master');
                         $original = $order === 0 ? $text : null;
                         $slot->bind_param('iisissis',$masterId,$dishId,$season,$week,$day,$type,$order,$original);
                         $slot->execute(); $order++;
                     }
                 }
-    $dish->close(); $slot->close();
+    $dish->close(); $slot->close(); $check->close();
     $q=$db->prepare('UPDATE menu_cene_master SET attivo=0 WHERE id_famiglia=? AND attivo=1');
     $q->bind_param('i',$familyId); $q->execute(); $q->close();
     $q=$db->prepare('UPDATE menu_cene_master SET attivo=1 WHERE id_master=? AND id_famiglia=?');

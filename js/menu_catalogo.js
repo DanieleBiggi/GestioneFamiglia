@@ -2,7 +2,7 @@ window.MenuCatalogEditor=async function(kind){
   const dish=kind==='piatti', resource=dish?'piatto':'ricetta', canSave=window.MENU_CONFIG_CAN_SAVE;
   const root=document.getElementById('catalogContent'), alert=document.getElementById('menuConfigAlert');
   document.getElementById('catalogEditor').hidden=false;
-  document.getElementById('configActions').hidden=true;
+  document.getElementById('configActions').style.setProperty('display','none','important');
   document.getElementById('menuConfigTitle').textContent='Configurazione · Menù cene · '+(dish?'Catalogo piatti':'Ricettario');
   let data, editing=null;
   const el=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';if(text!==undefined)n.textContent=text;return n;};
