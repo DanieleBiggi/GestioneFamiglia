@@ -16,11 +16,12 @@ const { chromium } = require('playwright');
     });
     await context.addCookies([{name:'PHPSESSID',value:'family-a',url:origin}]);
     const page=await context.newPage();
-    await page.goto(origin+'/Gestionale25/menu_cene.php');
-    await page.locator('.menu-card').first().waitFor();
-    await page.locator('#weekPicker').fill('2026-W39');
-    await page.locator('#weekPicker').dispatchEvent('change');
-    await page.getByText(/Settimana 39/).waitFor();
+    await context.addInitScript(() => localStorage.setItem('gestioneFamiglia.menuWeekStart','2026-09-21'));
+    const [weekResponse] = await Promise.all([
+      page.waitForResponse(r=>r.url().includes('get_menu_cene.php?week_start=2026-09-21') && r.ok()),
+      page.goto(origin+'/Gestionale25/menu_cene.php')
+    ]);
+    assert.equal((await weekResponse.json()).week.start,'2026-09-21');
     const card=page.locator('.menu-card').filter({hasText:'Lunedì'});
     await card.locator('.edit-day-btn').click();
     await page.locator('#catalogSearch').fill('Pasta');
