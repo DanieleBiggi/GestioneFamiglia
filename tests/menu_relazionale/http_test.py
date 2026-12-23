@@ -388,8 +388,6 @@ def run():
     assert all(not r["collegamenti"] for r in request(fresh_path,family="family-a")["items"])
     # Use administrator test permissions for the browser fixture after OAuth setup.
     sql("UPDATE utenti2famiglie SET userlevelid=-1 WHERE id_utente=1 AND id_famiglia=101")
-    if os.environ.get("GF_MENU_BROWSER"):
-        subprocess.run(["node", str(Path(__file__).with_name("weekly_browser.cjs"))], check=True)
     assert sql("SELECT * FROM lista_spesa")==groceries
     # PR3: catalog CRUD, previews bound to changes, recipe assignment, shopping edit/delete.
     cat=mcp("leggi_catalogo_piatti")
@@ -428,6 +426,9 @@ def run():
     assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr3-spesa-delete-01")["success"]
     assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: catalogo, ricettario, modifica per ID e lista spesa REST/MCP")
+    if os.environ.get("GF_MENU_BROWSER"):
+        subprocess.run(["node", str(Path(__file__).with_name("weekly_browser.cjs"))], check=True)
+    assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: collegamenti settimanali, catalogo, testo storico, REST/MCP, concorrenza e rollback")
     print("OK: migrazione, attivazione, editor web, generazione concorrente, REST, MCP, isolamento, rollback e dati storici")
 

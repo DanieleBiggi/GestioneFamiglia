@@ -6,7 +6,7 @@ function mc_query(mysqli $db,string $sql,string $types,...$values): array {
     $q->bind_param($types,...$values);
     $q->execute();
     $result=$q->get_result();
-    $rows=$result?$result->fetch_all(MYSQLI_ASSOC):[];
+    $rows=$result?$result->fetch_all(MYSQLI_ASSOC):[['insert_id'=>(int)$q->insert_id]];
     $q->close();
     return $rows;
 }
@@ -73,8 +73,8 @@ function mc_apply(mysqli $db,int $family,array $plan): int {
     if($plan['risorsa']==='piatto') {
         $hash=hash('sha256',food_config_norm($name)); $rid=$a['id_ricetta']; $active=(int)$a['attivo'];
         if(!$b) {
-            mc_query($db,'INSERT INTO piatti(id_famiglia,nome,nome_hash,id_ricetta,attivo) VALUES(?,?,?,?,?)','issii',$family,$name,$hash,$rid,$active);
-            return (int)$db->insert_id;
+            $insert=mc_query($db,'INSERT INTO piatti(id_famiglia,nome,nome_hash,id_ricetta,attivo) VALUES(?,?,?,?,?)','issii',$family,$name,$hash,$rid,$active);
+            return $insert[0]['insert_id'];
         }
         $id=(int)$b['id_piatto'];
         mc_query($db,'UPDATE piatti SET nome=?,nome_hash=?,id_ricetta=?,attivo=? WHERE id_famiglia=? AND id_piatto=?','ssiiii',$name,$hash,$rid,$active,$family,$id);
@@ -82,8 +82,8 @@ function mc_apply(mysqli $db,int $family,array $plan): int {
         $instructions=$a['istruzioni']; $active=(int)$a['attiva'];
         if(!$b) {
             $code='ricetta-'.bin2hex(random_bytes(16));
-            mc_query($db,'INSERT INTO ricette(id_famiglia,codice,nome,istruzioni,attiva) VALUES(?,?,?,?,?)','isssi',$family,$code,$name,$instructions,$active);
-            return (int)$db->insert_id;
+            $insert=mc_query($db,'INSERT INTO ricette(id_famiglia,codice,nome,istruzioni,attiva) VALUES(?,?,?,?,?)','isssi',$family,$code,$name,$instructions,$active);
+            return $insert[0]['insert_id'];
         }
         $id=(int)$b['id_ricetta'];
         mc_query($db,'UPDATE ricette SET nome=?,istruzioni=?,attiva=? WHERE id_famiglia=? AND id_ricetta=?','ssiii',$name,$instructions,$active,$family,$id);
