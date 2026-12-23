@@ -41,7 +41,19 @@ INSERT INTO lista_spesa (id_famiglia,nome) VALUES (101,'Spesa storica');
 SQL
 mysql_test < sql/migrations/20261124_menu_relazionale.sql
 mysql_test < sql/migrations/20261223_menu_settimanale.sql
+mysql_test <<'SQL'
+INSERT INTO piatti(id_famiglia,nome,nome_hash) VALUES(101,'Fixture migrazione spesa',SHA2('fixture migrazione spesa',256));
+SET @dish=LAST_INSERT_ID();
+INSERT INTO menu_cene_piatti(id_menu,id_piatto,nome,tipo,ordine) SELECT id,@dish,'Fixture migrazione spesa','principale',0 FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='2020-01-06';
+SET @link=LAST_INSERT_ID();
+INSERT INTO lista_spesa_associazioni(id_lista_spesa,id_menu_piatto) SELECT id,@link FROM lista_spesa WHERE id_famiglia=101;
+SQL
 mysql_test < sql/migrations/20261223_spesa_relazionale.sql
+test "$(mysql_test -Nse "SELECT COUNT(*) FROM lista_spesa_associazioni WHERE week_start='2020-01-06' AND nome_piatto='Fixture migrazione spesa' AND era_collegato=1")" = 1
+mysql_test -e "DELETE FROM menu_cene_piatti WHERE nome='Fixture migrazione spesa'"
+test "$(mysql_test -Nse "SELECT COUNT(*) FROM lista_spesa_associazioni WHERE id_menu_piatto IS NULL AND nome_piatto='Fixture migrazione spesa'")" = 1
+mysql_test -e "DELETE FROM lista_spesa_associazioni WHERE nome_piatto='Fixture migrazione spesa'; DELETE FROM piatti WHERE nome='Fixture migrazione spesa'; UPDATE lista_spesa SET associazioni_esplicite=0 WHERE id_famiglia=101"
+
 mysql_test < sql/mcp_oauth.sql
 
 git ls-files -z '*.php' | "$php_bin" -r '

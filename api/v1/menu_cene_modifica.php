@@ -118,7 +118,7 @@ try {
         $report=['ambito'=>$scope,'week_start'=>$scope==='settimana'?$start->format('Y-m-d'):null,
             'stagione'=>$scope==='master'?$season:$state['piano']['stagione'],
             'settimana_ciclo'=>$scope==='master'?$cycle:$state['piano']['settimana_ciclo'],
-            'modifiche'=>$diff,'modificato'=>count($diff)>0,'expected_hash'=>$hash,
+            'modifiche'=>$diff,'modificato'=>count($diff)>0||count($swapMoves)>0,'expected_hash'=>$hash,
             'avviso_spesa'=>'I prodotti e le quantità non vengono modificati. I riferimenti rimossi restano da rivedere; negli scambi espliciti le associazioni seguono il piatto quando univoche.',
             'associazioni_in_scambio'=>$swapMoves,
             'avviso_master'=>$scope==='master'?'Questa modifica influenza le future previsioni del ciclo; non sovrascrive settimane gia salvate.':null];
@@ -128,7 +128,7 @@ try {
         }
         // Chiave univoca gia presente in api_v1_richieste.
         api_claim_request($conn,(int)$familyId,'menu_cene',$requestId);
-        if ($diff) {
+        if ($diff||$swapMoves) {
             if ($scope==='settimana') {
                 $week=$start->format('Y-m-d');
                 $insert = $conn->prepare('INSERT INTO menu_cene_settimanale (id_famiglia,week_start,giorno,piatto) VALUES (?,?,?,?)');
@@ -162,7 +162,7 @@ try {
             }
         }
         $conn->commit();
-        api_reply(200,['success'=>true,'aggiornato'=>count($diff)>0,'risultato'=>$report]);
+        api_reply(200,['success'=>true,'aggiornato'=>count($diff)>0||count($swapMoves)>0,'risultato'=>$report]);
     } catch (Throwable $e) {
         $conn->rollback();
         throw $e;

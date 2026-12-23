@@ -85,7 +85,7 @@ function spesa_note_refs(?string $note): array {
     $refs=[];
     $days=['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
     foreach(explode(';',(string)$note) as $part) {
-        preg_match_all('/\b(luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)\b/iu',$part,$matches,PREG_OFFSET_CAPTURE);
+        preg_match_all('/(?<!\p{L})(luned[iì]|marted[iì]|mercoled[iì]|gioved[iì]|venerd[iì]|sabato|domenica)(?!\p{L})/iu',$part,$matches,PREG_OFFSET_CAPTURE);
         if(!$matches[0])continue;
         $indexes=[];
         foreach($matches[0] as [$name,$pos]){
