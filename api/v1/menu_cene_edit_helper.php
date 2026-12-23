@@ -123,6 +123,11 @@ function gf_menu_change_links(array $days,array $links,array $actions):array {
         } elseif($updated[$day]!==$days[$day]) {
             $links[$day]=menu_week_reconcile($updated[$day],$links[$day]);
         }
+        if(isset($action['id_piatto'])&&in_array($action['azione'],['aggiungi','sostituisci'],true)) {
+            $type=($part??'cena')==='cena'?'principale':'contorno';
+            $candidate=menu_week_link($action['id_piatto'],$action['piatto'],$type,0);
+            $links[$day]=menu_week_reconcile($updated[$day],array_merge([$candidate],$links[$day]));
+        }
         $days=$updated;
     }
     return $links;

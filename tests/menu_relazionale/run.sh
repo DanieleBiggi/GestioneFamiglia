@@ -58,6 +58,8 @@ git ls-files -z '*.php' | "$php_bin" -r '
 '
 node --check js/menu_cene_config.js
 node --check js/menu_cene.js
+node --check js/menu_autocomplete.js
+node --check js/menu_catalogo.js
 node --check js/salvadanaio_dettaglio.js
 
 mkdir -p "$temp/www/Gestionale25" "$temp/sessions"

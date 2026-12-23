@@ -2,7 +2,7 @@ name: Menù relazionale PHP 8.3 e MySQL 5.6
 on:
   pull_request:
   push:
-    branches: [feature/menu-relazionale, feature/menu-settimanale-catalogo]
+    branches: [feature/menu-relazionale, feature/menu-settimanale-catalogo, feature/menu-catalogo-editor]
   workflow_dispatch:
 
 permissions:

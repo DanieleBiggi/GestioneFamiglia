@@ -391,6 +391,40 @@ def run():
     if os.environ.get("GF_MENU_BROWSER"):
         subprocess.run(["node", str(Path(__file__).with_name("weekly_browser.cjs"))], check=True)
     assert sql("SELECT * FROM lista_spesa")==groceries
+    # PR3: catalog CRUD, previews bound to changes, recipe assignment, shopping edit/delete.
+    cat=mcp("leggi_catalogo_piatti")
+    assert cat["piatti"] and cat["ricette"]
+    payload={"risorsa":"ricetta","azione":"crea","campi":{"nome":"Ricetta PR3","istruzioni":"Preparazione PR3"}}
+    p=mcp("anteprima_catalogo_menu",{"payload":payload})
+    assert not any(r["nome"]=="Ricetta PR3" for r in api("menu_catalogo.php")["ricette"])
+    rid=mcp("modifica_catalogo_menu",{"payload":dict(payload,expected_hash=p["expected_hash"]),"confirm":True,"request_id":"pr3-recipe-create-01"})["id"]
+    payload={"risorsa":"piatto","azione":"crea","campi":{"nome":"Piatto PR3","id_ricetta":rid}}
+    p=api("menu_catalogo.php",dict(payload,dry_run=True))
+    assert not api("menu_catalogo.php",dict(payload,campi={"nome":"Piatto diverso"},expected_hash=p["expected_hash"]),"pr3-dish-conflict-01",409)["success"]
+    did=api("menu_catalogo.php",dict(payload,expected_hash=p["expected_hash"]),"pr3-dish-create-01")["id"]
+    assert any(int(r["id_piatto"])==did and int(r["id_ricetta"])==rid for r in api("menu_catalogo.php")["piatti"])
+    foreign=int(sql("SELECT id_piatto FROM piatti WHERE id_famiglia=202 LIMIT 1"))
+    assert not api("menu_catalogo.php",{"risorsa":"piatto","azione":"archivia","id":foreign,"dry_run":True},status=422)["success"]
+    payload={"ambito":"settimana","week_start":"2026-09-28","operazioni":[{"azione":"aggiungi","giorno":"Lunedì","id_piatto":did}]}
+    p=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
+    assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=p["expected_hash"]),"confirm":True,"request_id":"pr3-menu-id-0001"})["aggiornato"]
+    assert any(r["id_piatto"]==did for r in request(fresh_path,family="family-a")["items"][0]["collegamenti"])
+    assert any(r["nome"]=="Ricetta PR3" for r in api("menu_cene.php?week_start=2026-09-28")["ricette"])
+    payload={"risorsa":"piatto","azione":"archivia","id":did}
+    p=api("menu_catalogo.php",dict(payload,dry_run=True))
+    assert api("menu_catalogo.php",dict(payload,expected_hash=p["expected_hash"]),"pr3-dish-archive-01")["success"]
+    assert any(r["id_piatto"]==did for r in request(fresh_path,family="family-a")["items"][0]["collegamenti"])
+    item=api("spesa.php",{"items":[{"nome":"Test PR3","quantita":"1","note":"Pasta, Lunedì"}]},"pr3-spesa-add-0001",201)["ids"][0]
+    payload={"azione":"modifica","id":item,"campi":{"quantita":"2","checked":True}}
+    p=mcp("anteprima_modifica_spesa",{"payload":payload})
+    assert mcp("modifica_prodotto_spesa",{"payload":dict(payload,expected_hash=p["expected_hash"]),"confirm":True,"request_id":"pr3-spesa-edit-0001"})["success"]
+    row=next(r for r in api("spesa.php")["items"] if int(r["id"])==item)
+    assert row["quantita"]=="2" and row["note"]=="Pasta, Lunedì" and int(row["checked"])==1
+    payload={"azione":"elimina","id":item}
+    p=api("spesa_modifica.php",dict(payload,dry_run=True))
+    assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr3-spesa-delete-01")["success"]
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: catalogo, ricettario, modifica per ID e lista spesa REST/MCP")
     print("OK: collegamenti settimanali, catalogo, testo storico, REST/MCP, concorrenza e rollback")
     print("OK: migrazione, attivazione, editor web, generazione concorrente, REST, MCP, isolamento, rollback e dati storici")
 

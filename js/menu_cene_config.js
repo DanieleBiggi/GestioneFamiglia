@@ -4,7 +4,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const canSave = !!window.MENU_CONFIG_CAN_SAVE;
   const revisions = {};
   const state = { master: null, ricette: null };
-  const kind = new URLSearchParams(window.location.search).get('section') === 'ricette' ? 'ricette' : 'master';
+  const kind = new URLSearchParams(window.location.search).get('section') || 'master';
+  if (['piatti','ricette'].includes(kind)) { window.MenuCatalogEditor(kind); return; }
+  let catalog=[];
   const alertBox = $('menuConfigAlert');
   const message = (text, error = false) => {
     alertBox.textContent = text;
@@ -44,6 +46,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const item = current[block.dataset.day];
       for (const key of ['cena', 'contorno']) {
         const input = block.querySelector('[data-field="' + key + '"]');
+        input.picker?.flush();
         item[key] = input.value === input.defaultValue.replace(/[\r\n]/g, '') ? input.defaultValue : input.value;
       }
     });
@@ -68,6 +71,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const input = wrap(key === 'cena' ? 'Cena' : 'Contorno', item[key] || '');
         input.input.dataset.field = key;
         input.input.defaultValue = item[key] || '';
+        input.input.type='hidden'; input.input.value=item[key]||'';
+        const picker=document.createElement('div');input.box.append(picker);
+        input.input.picker=MenuDishPicker(picker,{text:item[key],catalog,disabled:!canSave,onChange:text=>{input.input.value=text;}});
         box.append(input.box);
       });
       root.append(box);
@@ -178,6 +184,9 @@ document.addEventListener('DOMContentLoaded', () => {
   async function initialize() {
     try {
       [state.master, state.ricette] = await Promise.all([request('master'), request('ricette')]);
+      const cat=await fetch('ajax/menu_catalogo.php').then(r=>r.json());
+      if(!cat.success) throw new Error(cat.error||'Errore catalogo');
+      catalog=cat.piatti.filter(p=>Number(p.attivo));
       if ($('cfgSave')) $('cfgSave').disabled = !revisions[kind];
       $('masterEditor').hidden = kind !== 'master';
       $('recipesEditor').hidden = kind !== 'ricette';

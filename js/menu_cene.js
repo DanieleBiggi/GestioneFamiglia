@@ -12,58 +12,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const promptTextarea = document.getElementById('generatedPrompt');
   const copyPromptBtn = document.getElementById('copyPromptBtn');
   let lastPayload = null;
-  let selections = [];
-  const catalogSearch = document.getElementById('catalogSearch');
-  const catalogDish = document.getElementById('catalogDish');
+  let pickers = [];
   const dishText = editForm?.querySelector('[name="piatto"]');
-  const norm = text => text.trim().toLocaleLowerCase('it-IT').replace(/\s+/g, ' ');
-  function parts(text) {
-    const [main, ...side] = text.split('\n');
-    return [main, side.join('\n')];
+  function setupPickers(item) {
+    const [main,...sides]=(item.piatto||'').split('\n');
+    const values=[main,sides.join('\n')];
+    const types=['principale','contorno'];
+    pickers=['weekMainPicker','weekSidePicker'].map((id,i)=>MenuDishPicker(document.getElementById(id),{
+      text:values[i], catalog:lastPayload.catalogo||[],
+      links:(item.collegamenti||[]).filter(l=>l.tipo===types[i]),
+      onChange:text=>{values[i]=text;dishText.value=values[1]?values.join('\n'):values[0];}
+    }));
   }
-  function tokens(text) { return text.split(/\r?\n|\s*\+\s*|\s*;\s*/).map(norm).filter(Boolean); }
-  function refreshCatalog() {
-    if (!catalogDish) return;
-    const search = norm(catalogSearch.value);
-    const previous = catalogDish.value;
-    catalogDish.replaceChildren(new Option('Seleziona un piatto', ''));
-    for (const dish of lastPayload?.catalogo || []) {
-      if (norm(dish.nome).includes(search)) catalogDish.add(new Option(dish.nome, dish.id_piatto));
-    }
-    if ([...catalogDish.options].some(o => o.value === previous)) catalogDish.value = previous;
-    editForm.querySelectorAll('[data-catalog-action]').forEach(button => { button.disabled = !catalogDish.value; });
-  }
-  function pruneSelections() {
-    const lines = parts(dishText.value);
-    const available = { principale: tokens(lines[0]), contorno: tokens(lines[1]) };
-    selections = selections.filter(item => {
-      const index = available[item.tipo].indexOf(norm(item.nome));
-      if (index < 0) return false;
-      available[item.tipo].splice(index, 1);
-      return true;
-    });
-  }
-  catalogSearch?.addEventListener('input', refreshCatalog);
-  catalogDish?.addEventListener('change', () => {
-    editForm.querySelectorAll('[data-catalog-action]').forEach(button => { button.disabled = !catalogDish.value; });
-  });
-  dishText?.addEventListener('input', pruneSelections);
-  editForm?.querySelectorAll('[data-catalog-action]').forEach(button => button.addEventListener('click', () => {
-    const selected = (lastPayload?.catalogo || []).find(dish => String(dish.id_piatto) === catalogDish.value);
-    if (!selected) return;
-    const type = button.dataset.catalogType;
-    const index = type === 'principale' ? 0 : 1;
-    const lines = parts(dishText.value);
-    if (button.dataset.catalogAction === 'replace') {
-      lines[index] = selected.nome;
-      selections = selections.filter(item => item.tipo !== type);
-    } else {
-      lines[index] = [lines[index].trim(), selected.nome].filter(Boolean).join(' + ');
-    }
-    dishText.value = lines[1] ? lines.join('\n') : lines[0];
-    selections.push({ id_piatto: selected.id_piatto, nome: selected.nome, tipo: type });
-    pruneSelections();
-  }));
 
   function render(items) {
     if (!grid) return;
@@ -263,15 +223,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btn) {
       const item = lastPayload?.items.find(entry => String(entry.id) === btn.dataset.id);
       if (!item) return;
-      selections = [];
       openEditMenuModal(item);
-      refreshCatalog();
+      setupPickers(item);
     }
   });
 
   editForm?.addEventListener('submit', e => {
     e.preventDefault();
-    pruneSelections();
+    pickers.forEach(p=>p.flush());
+    const selections=pickers.flatMap((p,i)=>p.items.filter(x=>x.id_piatto&&!x.existing).map(x=>({id_piatto:Number(x.id_piatto),tipo:i===0?"principale":"contorno"})));
     const fd = new FormData(editForm);
     fd.set('catalogo', JSON.stringify(selections.map(({id_piatto,tipo}) => ({id_piatto,tipo}))));
     fetch('ajax/update_menu_cena.php', { method: 'POST', body: fd }).then(r => r.json()).then(res => {

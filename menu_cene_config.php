@@ -10,7 +10,13 @@ include 'includes/header.php';
 <h4 id="menuConfigTitle">Configurazione · Menù cene</h4>
 <p class="text-secondary">Configurazioni della famiglia selezionata. I menù settimanali già generati non vengono modificati.</p>
 <div id="menuConfigAlert" role="status"></div>
-<section id="masterEditor">
+<nav class="d-flex flex-wrap gap-2 mb-3">
+  <a class="btn btn-outline-light" href="?section=piatti">Catalogo piatti</a>
+  <a class="btn btn-outline-light" href="?section=ricette">Ricettario</a>
+  <a class="btn btn-outline-light" href="?section=master">Menù Master</a>
+</nav>
+<section id="catalogEditor" hidden><div id="catalogContent"></div></section>
+<section id="masterEditor" hidden>
   <div class="row g-2 mb-3">
     <div class="col-md-4"><label class="form-label">Anno scolastico</label><input id="cfgYear" class="form-control bg-dark text-white"></div>
     <div class="col-md-4"><label class="form-label">Lunedì di riferimento del ciclo</label><input id="cfgAnchor" type="date" class="form-control bg-dark text-white"></div>
@@ -27,7 +33,7 @@ include 'includes/header.php';
   <div id="cfgRecipes"></div>
   <?php if ($canSave): ?><button id="cfgAddRecipe" type="button" class="btn btn-outline-light btn-sm mb-3">+ Aggiungi ricetta</button><?php endif; ?>
 </section>
-<div class="d-flex flex-wrap gap-2 my-3">
+<div id="configActions" class="d-flex flex-wrap gap-2 my-3">
   <?php if ($canSave): ?><button id="cfgSave" class="btn btn-primary" type="button">Salva modifiche</button><?php endif; ?>
   <button id="cfgExport" class="btn btn-outline-light" type="button">Scarica JSON</button>
 </div>
@@ -36,5 +42,7 @@ include 'includes/header.php';
 <a class="btn btn-outline-light mb-3" href="menu_cene_migrazione.php">Migrazione iniziale</a>
 <?php endif; ?>
 <script>window.MENU_CONFIG_CAN_SAVE = <?= $canSave ? 'true' : 'false' ?>; window.MENU_CONFIG_CSRF = <?= json_encode($_SESSION['menu_config_csrf']) ?>;</script>
+<script src="js/menu_autocomplete.js"></script>
+<script src="js/menu_catalogo.js"></script>
 <script src="js/menu_cene_config.js"></script>
 <?php include 'includes/footer.php'; ?>

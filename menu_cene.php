@@ -46,20 +46,12 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
         </div>
         <div class="mb-3">
           <label class="form-label">Piatto</label>
-          <textarea name="piatto" class="form-control bg-secondary text-white" rows="3" placeholder="Inserisci il piatto per questo giorno"></textarea>
+          <input type="hidden" name="piatto">
+          <div id="weekMainPicker"></div>
+          <label class="form-label mt-2">Contorni</label>
+          <div id="weekSidePicker"></div>
         </div>
-        <div class="mb-3">
-          <label class="form-label" for="catalogSearch">Suggerimenti dal catalogo</label>
-          <input id="catalogSearch" class="form-control bg-secondary text-white mb-2" type="search" placeholder="Cerca un piatto">
-          <select id="catalogDish" class="form-select bg-secondary text-white mb-2" aria-label="Piatto dal catalogo"></select>
-          <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="replace" data-catalog-type="principale">Sostituisci cena</button>
-            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="add" data-catalog-type="principale">Aggiungi alla cena</button>
-            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="replace" data-catalog-type="contorno">Sostituisci contorno</button>
-            <button type="button" class="btn btn-outline-light btn-sm" data-catalog-action="add" data-catalog-type="contorno">Aggiungi al contorno</button>
-          </div>
-          <div class="form-text text-light">Puoi anche modificare direttamente il testo. Prima riga: cena; righe successive: contorno.</div>
-        </div>
+
       </div>
       <div class="modal-footer">
         <button type="submit" class="btn btn-primary w-100">Salva</button>
@@ -111,5 +103,6 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
   const MENU_CENE_CAN_IMPORT = <?= $canImport ? 'true' : 'false' ?>;
 </script>
 <script src="js/menu_week_shared.js"></script>
+<script src="js/menu_autocomplete.js"></script>
 <script src="js/menu_cene.js"></script>
 <?php include 'includes/footer.php'; ?>

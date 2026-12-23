@@ -85,6 +85,19 @@ try {
             if (!is_array($before)) throw new InvalidArgumentException('Master incompleto');
             $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'master'=> $config];
         }
+        // An explicit ID is resolved only within the authenticated active catalog.
+        $catalog=array_column(menu_week_catalog($conn,(int)$familyId),'nome','id_piatto');
+        foreach($actions as &$operation) {
+            if(!is_array($operation)||!array_key_exists('id_piatto',$operation)) continue;
+            $dishId=$operation['id_piatto'];
+            if(!is_int($dishId)||!isset($catalog[$dishId])||!in_array($operation['azione']??null,['aggiungi','sostituisci'],true))
+                throw new InvalidArgumentException('ID piatto attivo non valido per questa operazione');
+            if(isset($operation['piatto'])&&$operation['piatto']!==$catalog[$dishId])
+                throw new InvalidArgumentException('ID e nome piatto non corrispondono');
+            $operation['piatto']=$catalog[$dishId];
+        }
+        unset($operation);
+        $snapshot['operazioni']=$actions;
         $hash=gf_menu_hash($snapshot);
         if (!$dry && !hash_equals($hash,$expected)) {
             $conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');
