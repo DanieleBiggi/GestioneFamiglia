@@ -33,10 +33,11 @@ window.MenuDishPicker = function(root, {text='',catalog=[],links=[],onChange=()=
     list.replaceChildren();list.hidden=!matches.length;
     matches.forEach((item,i)=>{
       const button=document.createElement('button');button.type='button';button.className='list-group-item list-group-item-action '+(i===cursor?'active':'');
-      button.textContent=item.free?'Usa testo libero: '+item.nome:item.nome;button.onclick=()=>add(item);list.append(button);
+      button.textContent=item.free?'Usa testo libero: '+item.nome:item.nome;button.onpointerdown=e=>e.preventDefault();button.onclick=()=>add(item);list.append(button);
     });
   }
   input.addEventListener('input',()=>show());
+  input.addEventListener('focus',()=>show());
   input.addEventListener('keydown',e=>{
     if(e.key==='Escape'){list.hidden=true;return;}
     if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(!matches.length)return;e.preventDefault();cursor=(cursor+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length;show(false);}

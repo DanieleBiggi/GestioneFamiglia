@@ -23,7 +23,11 @@ const { chromium } = require('playwright');
     ]);
     assert.equal((await weekResponse.json()).week.start,'2026-09-21');
     const card=page.locator('.menu-card').filter({hasText:'Lunedì'});
-    await card.locator('.edit-day-btn').click();
+    const open=async()=>await Promise.all([
+      page.evaluate(()=>new Promise(resolve=>document.getElementById('editMenuModal').addEventListener('shown.bs.modal',()=>resolve(true),{once:true}))),
+      card.locator('.edit-day-btn').click()
+    ]);
+    await open();
     const main=page.locator('#weekMainPicker'), side=page.locator('#weekSidePicker');
     const clear=async picker=>{while(await picker.getByRole('button',{name:/^Rimuovi/}).count()) await picker.getByRole('button',{name:/^Rimuovi/}).first().click();};
     await clear(main);await clear(side);
@@ -47,7 +51,7 @@ const { chromium } = require('playwright');
     await save();
     await card.getByText('Pasta',{exact:false}).waitFor();
     await page.reload();
-    await card.locator('.edit-day-btn').click();
+    await open();
     assert.match(await page.locator('#editMenuForm [name=piatto]').inputValue(),/^Pasta \+ Secondo libero(?:\n|$)/);
     const rowId=await page.locator('#editMenuForm [name=id]').inputValue();
     const week=await page.evaluate(()=>fetch('ajax/get_menu_cene.php?week_start=2026-09-21').then(r=>r.json()));

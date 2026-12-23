@@ -83,7 +83,7 @@ try {
         } else {
             $before=$config['stagioni'][$season][$cycle]??null;
             if (!is_array($before)) throw new InvalidArgumentException('Master incompleto');
-            $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'master'=> $config];
+            $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'stagione'=>$season,'settimana_ciclo'=>$cycle,'master'=> $config];
         }
         // An explicit ID is resolved only within the authenticated active catalog.
         $catalog=array_column(menu_week_catalog($conn,(int)$familyId),'nome','id_piatto');

@@ -65,6 +65,7 @@ try {
         'week' => ['start'=>$weekStart, 'end'=>$weekEnd],
         'plan' => ['stagione'=>$plan['stagione'], 'settimana_ciclo'=>$plan['settimana_menu']],
         'items' => $items,
+        'collegamenti' => $links,
         'ricette' => $recipes['ricette'],
         'non_associati' => $recipes['non_associati'],
         'notice' => 'I piatti con origine previsto_master non sono ancora salvati. La lettura non modifica il menù. Le ricette contengono istruzioni, non una lista strutturata di ingredienti e quantità.'

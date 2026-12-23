@@ -393,6 +393,7 @@ def run():
     assert sql("SELECT * FROM lista_spesa")==groceries
     # PR3: catalog CRUD, previews bound to changes, recipe assignment, shopping edit/delete.
     cat=mcp("leggi_catalogo_piatti")
+    assert request("ajax/menu_catalogo.php",family="family-a")["success"]
     assert cat["piatti"] and cat["ricette"]
     payload={"risorsa":"ricetta","azione":"crea","campi":{"nome":"Ricetta PR3","istruzioni":"Preparazione PR3"}}
     p=mcp("anteprima_catalogo_menu",{"payload":payload})
@@ -409,7 +410,9 @@ def run():
     p=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
     assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=p["expected_hash"]),"confirm":True,"request_id":"pr3-menu-id-0001"})["aggiornato"]
     assert any(r["id_piatto"]==did for r in request(fresh_path,family="family-a")["items"][0]["collegamenti"])
-    assert any(r["nome"]=="Ricetta PR3" for r in api("menu_cene.php?week_start=2026-09-28")["ricette"])
+    result=api("menu_cene.php?week_start=2026-09-28")
+    assert any(r["nome"]=="Ricetta PR3" for r in result["ricette"])
+    assert any(r["id_piatto"]==did for r in result["collegamenti"]["Lunedì"])
     payload={"risorsa":"piatto","azione":"archivia","id":did}
     p=api("menu_catalogo.php",dict(payload,dry_run=True))
     assert api("menu_catalogo.php",dict(payload,expected_hash=p["expected_hash"]),"pr3-dish-archive-01")["success"]
