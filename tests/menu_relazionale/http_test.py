@@ -109,10 +109,12 @@ def api(path, payload=None, request_id=None, status=200):
 
 
 def mcp(name, arguments=None, headers=api_headers):
-    result = request("api/mcp.php", headers=headers, payload={
+    reply = request("api/mcp.php", headers=headers, payload={
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": {"name": name, "arguments": arguments or {}},
-    })["result"]
+    })
+    assert "result" in reply, reply
+    result = reply["result"]
     assert not result["isError"], result
     return json.loads(result["content"][0]["text"])
 
@@ -368,7 +370,7 @@ def run():
         {"azione":"sostituisci","giorno":"Lunedì","piatto":"Piatto nuovo via MCP"}]}
     preview=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
     assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=preview["expected_hash"]),
-        "confirm":True,"request_id":"pr2-week-mcp-01"})["aggiornato"]
+        "confirm":True,"request_id":"pr2-week-mcp-0001"})["aggiornato"]
     fresh_path=f"ajax/get_menu_cene.php?week_start={monday_fresh}"
     fresh=request(fresh_path,family="family-a")["items"]
     assert fresh[0]["piatto"].startswith("Piatto nuovo via MCP")
@@ -376,7 +378,7 @@ def run():
     assert fresh[1]["collegamenti"]
     payload["operazioni"]=[{"azione":"scambia","giorno":"Martedì","altro_giorno":"Venerdì"}]
     preview=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
-    assert api("menu_cene_modifica.php",dict(payload,expected_hash=preview["expected_hash"]),"pr2-week-swap-01")["aggiornato"]
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=preview["expected_hash"]),"pr2-week-swap-0001")["aggiornato"]
     swapped=request(fresh_path,family="family-a")["items"]
     assert swapped[1]["collegamenti"]==fresh[4]["collegamenti"]
     assert swapped[4]["collegamenti"]==fresh[1]["collegamenti"]
