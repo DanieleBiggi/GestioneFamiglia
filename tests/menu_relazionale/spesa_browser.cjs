@@ -1,5 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const path=require('node:path');
+const crypto=require('node:crypto');
 const {chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.GF_MENU_BROWSER});
@@ -17,6 +19,10 @@ const {chromium}=require('playwright');
   const page=await context.newPage();page.on('pageerror',e=>console.error(e.message));
   await page.setViewportSize({width:390,height:640});
   await page.goto(origin+'/Gestionale25/lista_spesa.php');
+  for(const name of ['menu_week_shared.js','lista_spesa.js','verifica_menu_spesa.js']){
+   const expected=crypto.createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../js',name))).digest('hex');
+   assert.equal(await page.locator('script[src^="js/'+name+'?v="]').getAttribute('src'),'js/'+name+'?v='+expected);
+  }
   await page.getByRole('tab',{name:'Verifica menù',exact:true}).click();
   await page.locator('#verificaMenuContent').getByRole('button',{name:'+ Ingrediente',exact:true}).first().click();
   await page.locator('#spesaAssociationChoices input:checked').first().waitFor();
