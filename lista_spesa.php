@@ -35,7 +35,7 @@ if(empty($_SESSION['spesa_csrf'])) $_SESSION['spesa_csrf']=bin2hex(random_bytes(
 <div class="tab-content"><div class="tab-pane fade show active" id="listaSpesaPane" role="tabpanel">
 <div id="listaSpesaList">
 <?php while ($row = $res->fetch_assoc()): ?>
-  <?php render_lista_spesa($row); ?>
+  <?php render_lista_spesa($row, $canEdit, $canDelete); ?>
 <?php endwhile; ?>
 </div>
 </div>
@@ -43,35 +43,37 @@ if(empty($_SESSION['spesa_csrf'])) $_SESSION['spesa_csrf']=bin2hex(random_bytes(
 </div>
 <?php if ($canAdd || $canEdit): ?>
 <div class="modal fade" id="listaModal" tabindex="-1">
-  <div class="modal-dialog">
+  <div class="modal-dialog modal-dialog-scrollable">
     <form class="modal-content bg-dark text-white" id="listaForm">
-      <div class="modal-header">
+      <div class="modal-header py-2">
         <h5 class="modal-title">Nuovo elemento</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body py-2">
         <input type="hidden" name="id">
-        <div class="mb-3">
-          <label class="form-label">Nome</label>
-          <input type="text" name="nome" class="form-control bg-secondary text-white" required>
+        <div class="row g-2 mb-2">
+          <div class="col-7">
+            <label class="form-label mb-1" for="spesaNome">Nome</label>
+            <input id="spesaNome" type="text" name="nome" class="form-control bg-secondary text-white" required>
+          </div>
+          <div class="col-5">
+            <label class="form-label mb-1" for="spesaQuantita">Quantit&agrave;</label>
+            <input id="spesaQuantita" type="text" name="quantita" class="form-control bg-secondary text-white">
+          </div>
         </div>
-        <div class="mb-3">
-          <label class="form-label">Quantit&agrave;</label>
-          <input type="text" name="quantita" class="form-control bg-secondary text-white">
-        </div>
-        <div class="mb-3">
-          <label class="form-label">Note</label>
-          <textarea name="note" class="form-control bg-secondary text-white" rows="2"></textarea>
+        <div class="mb-2">
+          <label class="form-label mb-1" for="spesaNote">Note</label>
+          <textarea id="spesaNote" name="note" class="form-control bg-secondary text-white" rows="2"></textarea>
         </div>
         <?php if ($canVerify): ?>
-        <div class="border-top pt-3">
-          <label class="form-label" for="spesaAssociationWeek">Associa ai piatti della settimana</label>
-          <input id="spesaAssociationWeek" type="week" class="form-control bg-dark text-white mb-2">
+        <div class="border-top pt-2">
+          <label class="form-label mb-1" for="spesaAssociationWeek">Associa ai piatti della settimana</label>
+          <input id="spesaAssociationWeek" type="week" class="form-control form-control-sm bg-dark text-white mb-2">
           <div id="spesaAssociationChoices" class="small"></div>
         </div>
         <?php endif; ?>
       </div>
-      <div class="modal-footer">
+      <div class="modal-footer py-2">
         <button type="submit" class="btn btn-primary w-100">Salva</button>
       </div>
     </form>
