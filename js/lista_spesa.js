@@ -43,10 +43,11 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(perm.edit)row.append(iconButton('Modifica','pencil','btn btn-sm btn-outline-light',()=>open(item)));
       if(perm.delete)row.append(iconButton('Elimina','trash','btn btn-sm btn-outline-danger',()=>remove(item)));
       const info=el('div','flex-grow-1 text-break'),title=el('span',Number(item.checked)?'text-decoration-line-through':'',item.nome);
+      info.style.minWidth='0';
       info.append(title);if(item.quantita)info.append(el('span','badge bg-secondary ms-2',item.quantita));
       if(item.note)info.append(el('div','small text-muted',item.note));
       const refs=el('div','d-flex flex-wrap gap-1 mt-1');
-      for(const a of item.associazioni||[])refs.append(el('span','badge '+(a.stato==='da_rivedere'?'bg-warning text-dark':'bg-info text-dark'),a.giorno+' · '+a.nome_piatto+' · '+a.week_start+(a.stato==='da_rivedere'?' (da rivedere)':'')));
+      for(const a of item.associazioni||[])refs.append(el('span','badge text-wrap text-start text-break mw-100 '+(a.stato==='da_rivedere'?'bg-warning text-dark':'bg-info text-dark'),a.giorno+' · '+a.nome_piatto+(a.stato==='da_rivedere'?' (da rivedere)':'')));
       if(!item.associazioni?.length)refs.append(el('span','small text-muted',!Number(item.associazioni_esplicite)&&item.note?'Nota storica o libera':'Acquisto generico'));
       info.append(refs);row.append(info);
       const chk=el('input','form-check-input flex-shrink-0');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
