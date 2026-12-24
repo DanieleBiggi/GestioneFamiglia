@@ -473,8 +473,27 @@ def run():
     assert any(r["item"]["id"]==item and r["associazione"]["id_piatto_snapshot"]==did for r in view["da_rivedere"])
     row=next(i for i in view["items"] if i["id"]==item)
     assert row["quantita"]=="1 kg" and len(row["associazioni"])==3
-    # Historical notes remain visible as suggestions, never count as certain.
+    # Legacy clients cannot silently write textual associations in preview or commit.
+    legacy_payload={"items":[{"nome":"Non salvare","associazioni":[{"giorno":"Martedì","piatto":"Nuovo PR4"}]}]}
+    before_legacy=sql("SELECT * FROM lista_spesa")
+    assert not api("spesa.php",dict(legacy_payload,dry_run=True),status=422)["success"]
+    assert not api("spesa.php",legacy_payload,"pr4-old-rejected-01",422)["success"]
+    legacy_update={"items":[{"id":item,"associazioni":legacy_payload["items"][0]["associazioni"]}]}
+    assert not api("spesa_associazioni.php",dict(legacy_update,dry_run=True),status=410)["success"]
+    assert not api("spesa_associazioni.php",legacy_update,"pr4-old-rejected-02",410)["success"]
+    for tool,params in [("anteprima_spesa",{"payload":legacy_payload}),("anteprima_associazioni_spesa",{"payload":legacy_update})]:
+        reply=request("api/mcp.php",headers=api_headers,payload={"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":tool,"arguments":params}})
+        assert reply["result"]["isError"], reply
+    assert sql("SELECT * FROM lista_spesa")==before_legacy
+    missing_keys={"week_start":"2026-09-28","operazioni":[{"azione":"crea","campi":{"nome":"Non salvare","note":"Nuovo PR4, Martedì"}}]}
+    assert not api("spesa_verifica.php",dict(missing_keys,dry_run=True),status=422)["success"]
+    # New generic notes are annotations, while pre-existing notes remain suggestions.
     legacy=api("spesa.php",{"items":[{"nome":"Storico PR4","note":"Nuovo PR4, Martedì"}]},"pr4-legacy-000001",201)["ids"][0]
+    view=api(verify);new=next(t for t in view["targets"] if t["nome_piatto"]=="Nuovo PR4")
+    assert not any(i["id"]==legacy for i in new["storici"]+new["items"])
+    assert any(i["id"]==legacy for i in view["generici"])
+    # Simulate the pre-relational historic row, which deliberately has no explicit association.
+    sql(f"UPDATE lista_spesa SET associazioni_esplicite=0 WHERE id={int(legacy)}")
     view=api(verify);new=next(t for t in view["targets"] if t["nome_piatto"]=="Nuovo PR4")
     assert any(i["id"]==legacy for i in new["storici"]) and not any(i["id"]==legacy for i in new["items"])
     # Relink current week to a free text target; other weeks remain unchanged.
