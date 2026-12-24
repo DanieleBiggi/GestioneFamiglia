@@ -1,7 +1,7 @@
 document.addEventListener('DOMContentLoaded',()=>{
   const root=document.getElementById('verificaMenuContent'),tab=document.getElementById('verificaMenuTab'),picker=document.getElementById('verificaWeekPicker'),gf=window.GFShopping;
   if(!root||!tab||!gf)return;
-  const {el,button}=gf;
+  const {el,button,iconButton}=gf;
   picker.value=gf.dateToWeek(gf.defaultWeek());
   let seq=0,data=null;
   const week=()=>gf.weekToDate(picker.value);
@@ -15,7 +15,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   }
   function itemLine(item,key=null,legacy=false){
     const row=el('div','d-flex align-items-center gap-2 py-1');
-    const chk=el('input','form-check-input');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!gf.perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
+    const chk=el('input','form-check-input flex-shrink-0');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!gf.perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
     chk.onchange=()=>gf.toggle(item,chk.checked).catch(e=>{alert(e.message);chk.checked=!!Number(item.checked);});row.append(chk);
     const info=el('div','flex-grow-1 text-break');
     info.append(el('span',Number(item.checked)?'text-decoration-line-through':'',item.nome+(item.quantita?' ('+item.quantita+')':'')));
@@ -23,8 +23,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(other.length)info.append(el('div','small text-info','Condiviso con: '+other.map(a=>a.giorno+' · '+a.nome_piatto).join('; ')+' · quantità totale'));
     if(legacy)info.append(el('div','small text-warning','Nota storica: da confermare'));
     row.append(info);
-    if(gf.perm.edit)row.append(button('Modifica / associa','btn btn-sm btn-outline-light',()=>gf.open(item,{week:data.week_start,key:legacy?key:null})));
-    if(gf.perm.delete)row.append(button('Elimina','btn btn-sm btn-outline-light',()=>gf.remove(item)));
+    if(gf.perm.edit)row.append(iconButton('Modifica / associa','pencil','btn btn-sm btn-outline-light',()=>gf.open(item,{week:data.week_start,key:legacy?key:null})));
+    if(gf.perm.delete)row.append(iconButton('Elimina','trash','btn btn-sm btn-outline-danger',()=>gf.remove(item)));
     return row;
   }
   function section(title,entries,reason){
@@ -60,8 +60,18 @@ document.addEventListener('DOMContentLoaded',()=>{
         if(t.items.length)block.append(el('div','small text-success','Ingredienti associati'));
         else if(t.tipo!=='altro')block.append(el('div','small text-warning','Nessun ingrediente associato'));
         t.items.forEach(i=>block.append(itemLine(i,t.key)));
-        t.storici.forEach(i=>block.append(itemLine(i,t.key,true)));
         body.append(block);
+      }
+      card.append(body);root.append(card);
+    }
+    const historical=data.targets.filter(t=>t.storici.length);
+    if(historical.length){
+      const card=el('section','card bg-dark text-white border-warning mb-3'),body=el('div','card-body');
+      body.append(el('h5','card-title','Suggerimenti dalle note (non associati)'));
+      body.append(el('p','small text-muted','Questi riferimenti non risultano collegati ai piatti. Conferma solo gli abbinamenti corretti.'));
+      for(const t of historical){
+        body.append(el('div','fw-semibold text-warning border-top border-secondary mt-2 pt-2',t.giorno+' · '+t.nome_piatto));
+        t.storici.forEach(i=>body.append(itemLine(i,t.key,true)));
       }
       card.append(body);root.append(card);
     }
