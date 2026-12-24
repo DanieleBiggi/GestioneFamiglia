@@ -101,7 +101,10 @@ if(empty($_SESSION['spesa_csrf'])) $_SESSION['spesa_csrf']=bin2hex(random_bytes(
 </div>
 <?php endif; ?>
 <script>window.GFShoppingPermissions=<?= json_encode(['add'=>$canAdd,'edit'=>$canEdit,'delete'=>$canDelete,'verify'=>$canVerify,'csrf'=>$_SESSION['spesa_csrf']]) ?>;</script>
-<script src="js/menu_week_shared.js"></script>
-<script src="js/lista_spesa.js"></script>
-<script src="js/verifica_menu_spesa.js"></script>
+<?php foreach (['menu_week_shared.js', 'lista_spesa.js', 'verifica_menu_spesa.js'] as $spesaScript):
+    // A changed file must have a new URL even when the browser cached the previous release.
+    $spesaVersion = hash_file('sha256', __DIR__ . '/js/' . $spesaScript);
+?>
+<script src="js/<?= $spesaScript ?>?v=<?= $spesaVersion ?>"></script>
+<?php endforeach; ?>
 <?php include 'includes/footer.php'; ?>
