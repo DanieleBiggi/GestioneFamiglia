@@ -102,10 +102,10 @@ function mcp_tools(): array {
             'Solo dopo anteprima e consenso esplicito: stesso payload con expected_hash, confirm=true e request_id univoco.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('leggi_verifica_spesa', 'Verifica spesa per la settimana',
-            'Sola lettura. Legge targets con key, piatti e ingredienti associati, note storiche da confermare, generici e associazioni da rivedere. Non genera il menu. Non garantisce completezza ingredienti o quantità. Specificare week_start lunedì.',
+            'Sola lettura. OBBLIGATORIO prima di preparare la spesa del menu. Legge targets con key, id_piatto_snapshot, id_menu_piatto (se disponibili), ingredienti associati e suggerimenti storici NON associati. Non genera il menu. Non garantisce completezza ingredienti o quantità. Specificare week_start lunedì.',
             mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$']],['week_start']), true),
         mcp_tool('anteprima_spesa_relazionale', 'Anteprima lista spesa e associazioni della settimana',
-            'NON salva. Leggere prima leggi_verifica_spesa. payload={week_start,operazioni:[{azione:crea|modifica|associa,id (se esistente),campi:{nome,quantita,note,checked},target_keys:[key dei targets]}]}. target_keys sostituisce le associazioni della sola settimana; [] scollega, omettere per mantenerle. Non inventare key. Conserva prodotti e altre settimane. Mostrare anteprima ed expected_hash.',
+            'NON salva. Leggere prima leggi_verifica_spesa. payload={week_start,operazioni:[{azione:crea|modifica|associa,id (se esistente),campi:{nome,quantita,note,checked},target_keys:[key dei targets]}]}. target_keys obbligatorio per crea/associa; usare tutte le key lette dei piatti a cui serve il prodotto. [] indica acquisto generico o scollega la settimana; in modifica omettere per mantenere. Non scrivere i riferimenti ai piatti nelle note. Non inventare key. Conserva prodotti e altre settimane. Mostrare anteprima ed expected_hash.',
             mcp_schema(['payload'=>$payload],['payload']), true),
         mcp_tool('modifica_spesa_relazionale', 'Salva lista spesa e associazioni',
             'Solo dopo anteprima e consenso esplicito: stesso payload con expected_hash, confirm=true e request_id univoco. Nessuna eliminazione automatica dei prodotti.',
@@ -114,16 +114,16 @@ function mcp_tools(): array {
             'Legge i prodotti nella lista della spesa della famiglia configurata.',
             mcp_schema(), true),
         mcp_tool('anteprima_spesa', 'Anteprima inserimento spesa',
-            'Valida senza salvare. Per nuove associazioni relazionali preferire anteprima_spesa_relazionale. Formato storico: payload.items con nome, quantita, associazioni:[{giorno,piatto}], note opzionali. piatto deve corrispondere al piatto del giorno letto dal menu. Non limitarsi a note in linguaggio naturale: la verifica menu necessita di giorno e piatto espliciti.',
+            'Valida SOLO acquisti generici non collegati al menu, senza salvare. payload.items con nome, quantita e note libere opzionali. Per ingredienti del menu usare obbligatoriamente leggi_verifica_spesa e anteprima_spesa_relazionale con target_keys; non inserire i piatti nelle note.',
             mcp_schema(['payload'=>$payload], ['payload']), true),
         mcp_tool('crea_spesa', 'Inserisci prodotti nella spesa',
-            'Aggiunge prodotti REALMENTE solo dopo anteprima e conferma. Per nuovi collegamenti usare modifica_spesa_relazionale dopo anteprima. Formato storico associazioni:[{giorno,piatto}] oltre a nome e quantita; note puo contenere dettagli separati. Le associazioni vengono convertite nel formato della verifica menu.',
+            'Aggiunge SOLO acquisti generici dopo anteprima e consenso esplicito. Non accetta associazioni testuali; per ingredienti del menu usare modifica_spesa_relazionale dopo anteprima relazionale con target_keys. Le note sono annotazioni libere, non collegamenti.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
-        mcp_tool('anteprima_associazioni_spesa', 'Anteprima collegamenti ingredienti a piatti',
-            'NON modifica nulla. Servizio storico basato su note; preferire anteprima_spesa_relazionale per collegamenti effettivi. Per correggere prodotti esistenti: payload.items con id del prodotto e associazioni:[{giorno,piatto}]. Leggere prima il menu e la spesa, non indovinare i collegamenti. Mostra note originali e nuove prima di chiedere conferma.',
+        mcp_tool('anteprima_associazioni_spesa', 'Obsoleto: anteprima associazioni testuali',
+            'DISMESSO: non chiamare. Per collegare prodotti esistenti leggere leggi_verifica_spesa e usare anteprima_spesa_relazionale con azione associa, ID del prodotto e target_keys.',
             mcp_schema(['payload'=>$payload], ['payload']), true),
-        mcp_tool('aggiorna_associazioni_spesa', 'Collega ingredienti esistenti ai piatti',
-            'Modifica SOLO il campo note dei prodotti indicati, preservando le note originali. Chiamare esclusivamente dopo anteprima e conferma esplicita dell utente sui singoli abbinamenti.',
+        mcp_tool('aggiorna_associazioni_spesa', 'Obsoleto: associazioni testuali',
+            'DISMESSO: non chiamare. Usare modifica_spesa_relazionale con la precedente anteprima, expected_hash e conferma esplicita. Non scrivere associazioni nelle note.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('anteprima_aggiornamento_scenari', 'Anteprima aggiornamento scenari',
             'NON salva. Prima leggere la vacanza. payload: id_viaggio, scenari:[{id_scenario,voci:[{categoria:trasporti|alloggi|pasti|altri_costi,id opzionale,campi:{...}}]}]. Restituisce prima/dopo ed expected_hash. Usare ID delle voci esistenti; per nuove voci fornire nome/descrizione stabile. Non usare per modificare prenotazioni o pagato.',
@@ -235,8 +235,8 @@ if ($method === 'initialize') {
         'result'=>[
             'protocolVersion'=>'2025-06-18',
             'capabilities'=>['tools'=>['listChanged'=>false]],
-            'serverInfo'=>['name'=>'gestione-famiglia','version'=>'0.1.0'],
-            'instructions'=>'Leggi e prepara liberamente. Prima di ogni modifica reale, mostra un riepilogo e chiedi il consenso esplicito dell’utente. Le anteprime non salvano dati.'
+            'serverInfo'=>['name'=>'gestione-famiglia','version'=>'0.2.0'],
+            'instructions'=>'Leggi e prepara liberamente. Prima di ogni modifica reale, mostra un riepilogo e chiedi il consenso esplicito dell’utente. Le anteprime non salvano dati. Per la spesa collegata al menu usare esclusivamente leggi_verifica_spesa, anteprima_spesa_relazionale e modifica_spesa_relazionale; le note non costituiscono associazioni.'
         ]
     ]);
 }
