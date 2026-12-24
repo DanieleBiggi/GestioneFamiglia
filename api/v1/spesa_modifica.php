@@ -8,7 +8,7 @@ try {
     if(!is_int($id)||$id<1||!in_array($action,['modifica','elimina'],true)) api_error(422,'ID o azione non valida');
     $fields=$body['campi']??[];
     if(!is_array($fields)||array_diff(array_keys($fields),['nome','quantita','checked'])||($action==='elimina'&&$fields))
-        api_error(422,'Campi non validi: usare il servizio associazioni per le note');
+        api_error(422,'Campi non validi: usare spesa_verifica.php per note e associazioni relazionali');
     foreach($fields as $key=>$v) {
         if($key==='checked') { if(!is_bool($v)) api_error(422,'checked deve essere booleano'); $fields[$key]=(int)$v; }
         else $fields[$key]=api_str($v,$key==='nome'?255:100,$key==='nome');
