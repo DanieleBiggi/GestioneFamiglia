@@ -1,3 +1,5 @@
+> **Documento storico:** il flusso basato sulle note qui descritto è stato dismesso per gli ingredienti del menù. Seguire [la guida spesa relazionale](spesa-relazionale-aruba.md), usando `leggi_verifica_spesa`, `anteprima_spesa_relazionale` e `modifica_spesa_relazionale`. Le vecchie associazioni testuali non vengono più scritte dalle API; le note già presenti sono solo suggerimenti da confermare.
+
 # Menù settimanale → lista della spesa tramite ChatGPT
 
 ## Nuovo strumento di sola lettura

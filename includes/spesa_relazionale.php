@@ -175,6 +175,7 @@ function spesa_edit_plan(mysqli $db,int $family,array $body): array {
     foreach($items as $item)$names[food_config_norm($item['nome'])]=true;
     foreach($ops as $op) {
         if(!is_array($op)||!in_array($op['azione']??null,['crea','modifica','associa'],true))throw new InvalidArgumentException('Operazione non valida');
+        if(array_diff(array_keys($op),['azione','id','campi','target_keys']))throw new InvalidArgumentException('Campi operazione non validi: usare target_keys per collegare i piatti');
         $action=$op['azione'];$id=$op['id']??null;$before=null;
         if($action==='crea'){if($id!==null)throw new InvalidArgumentException('ID non ammesso');}
         else {if(!is_int($id)||!isset($items[$id])||isset($seen[$id]))throw new InvalidArgumentException('Prodotto non valido, duplicato o di altra famiglia');$seen[$id]=1;$before=$items[$id];}
@@ -193,7 +194,7 @@ function spesa_edit_plan(mysqli $db,int $family,array $body): array {
             if(!is_array($keys)||!array_is_list($keys)||count($keys)>100)throw new InvalidArgumentException('Associazioni non valide');
             $selected=[];$unique=[];
             foreach($keys as $key){if(!is_string($key)||!isset($targets[$key])||isset($unique[$key]))throw new InvalidArgumentException('Piatto non presente nella settimana o duplicato');$unique[$key]=1;$selected[]=$targets[$key];}
-        } elseif($action==='associa')throw new InvalidArgumentException('target_keys obbligatorio; elenco vuoto per scollegare');
+        } elseif($action==='associa'||$action==='crea')throw new InvalidArgumentException('target_keys obbligatorio: usare le chiavi della verifica oppure [] per un acquisto generico o per scollegare');
         if($action==='crea'){ $norm=food_config_norm($after['nome']);if(isset($names[$norm]))$duplicates[]=$after['nome'];$names[$norm]=true; }
         $changes[]=['azione'=>$action,'prima'=>$before,'dopo'=>array_intersect_key($after,array_flip(['nome','quantita','note','checked'])),'associazioni_nuove'=>$selected];
     }
