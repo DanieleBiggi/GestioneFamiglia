@@ -5,6 +5,12 @@ document.addEventListener('DOMContentLoaded',()=>{
   let items=[],selection=new Set(),dirty=false,openItem=null,loaded=null,loadSeq=0,busy=false;
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
   const button=(label,cls,fn)=>{const b=el('button',cls,label);b.type='button';b.onclick=fn;return b;};
+  const iconButton=(label,icon,cls,fn)=>{
+    const b=button(label,cls+' flex-shrink-0',fn);
+    b.title=label;b.setAttribute('aria-label',label);
+    const i=el('i','bi bi-'+icon);i.setAttribute('aria-hidden','true');b.replaceChildren(i);
+    return b;
+  };
   const weekToDate=value=>{
     const [year,week]=(value||'').split('-W').map(Number);
     if(!year||!week||week<1||week>53)return null;
@@ -34,8 +40,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     list.replaceChildren();
     for(const item of items){
       const row=el('div','d-flex align-items-center gap-2 py-2 border-bottom');row.dataset.id=item.id;
-      if(perm.edit)row.append(button('Modifica','btn btn-sm btn-outline-light',()=>open(item)));
-      if(perm.delete)row.append(button('Elimina','btn btn-sm btn-outline-light',()=>remove(item)));
+      if(perm.edit)row.append(iconButton('Modifica','pencil','btn btn-sm btn-outline-light',()=>open(item)));
+      if(perm.delete)row.append(iconButton('Elimina','trash','btn btn-sm btn-outline-danger',()=>remove(item)));
       const info=el('div','flex-grow-1 text-break'),title=el('span',Number(item.checked)?'text-decoration-line-through':'',item.nome);
       info.append(title);if(item.quantita)info.append(el('span','badge bg-secondary ms-2',item.quantita));
       if(item.note)info.append(el('div','small text-muted',item.note));
@@ -43,7 +49,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       for(const a of item.associazioni||[])refs.append(el('span','badge '+(a.stato==='da_rivedere'?'bg-warning text-dark':'bg-info text-dark'),a.giorno+' · '+a.nome_piatto+' · '+a.week_start+(a.stato==='da_rivedere'?' (da rivedere)':'')));
       if(!item.associazioni?.length)refs.append(el('span','small text-muted',!Number(item.associazioni_esplicite)&&item.note?'Nota storica o libera':'Acquisto generico'));
       info.append(refs);row.append(info);
-      const chk=el('input','form-check-input');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
+      const chk=el('input','form-check-input flex-shrink-0');chk.type='checkbox';chk.checked=!!Number(item.checked);chk.disabled=!perm.edit;chk.setAttribute('aria-label','Acquistato: '+item.nome);
       chk.onchange=()=>toggle(item,chk.checked).catch(err=>{alert(err.message);chk.checked=!!Number(item.checked);});
       row.append(chk);list.append(row);
     }
@@ -78,7 +84,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(historical.length)choices.append(button('Conferma suggerimenti storici','btn btn-sm btn-outline-info mb-2',()=>{
         historical.forEach(t=>selection.add(t.key));dirty=true;draw();
       }));
-      const panel=el('div','border rounded p-2');panel.style.maxHeight='220px';panel.style.overflowY='auto';choices.append(panel);
+      const panel=el('div','border rounded px-2 py-1');choices.append(panel);
       function draw(){
         panel.replaceChildren();
         for(const day of ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì']){
@@ -99,7 +105,12 @@ document.addEventListener('DOMContentLoaded',()=>{
     openItem=item;form.reset();selection=new Set();dirty=false;loaded=null;
     for(const key of ['id','nome','quantita','note'])form.elements[key].value=item?.[key]??'';
     const modal=document.getElementById('listaModal');modal.querySelector('.modal-title').textContent=item?.id?'Modifica elemento':'Nuovo elemento';
-    if(weekInput){weekInput.value=dateToWeek(context.week||defaultWeek());loadChoices(context.key);}
+    if(weekInput){
+      const weeks=[...new Set((item?.associazioni||[]).map(a=>a.week_start))];
+      const current=weekToDate(dateToWeek(defaultWeek()));
+      // When editing from the shopping list, show the only associated week if it differs from the current one.
+      weekInput.value=dateToWeek(context.week||(weeks.length===1?weeks[0]:current));loadChoices(context.key);
+    }
     bootstrap.Modal.getOrCreateInstance(modal).show();
   }
   weekInput?.addEventListener('change',()=>{
@@ -114,7 +125,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       if(perm.verify&&weekInput){
         if(!loaded)throw Error('Attendi il caricamento della settimana');
         const op={azione:id?'modifica':'crea',campi:{nome:String(fd.get('nome')),quantita:String(fd.get('quantita')),note:String(fd.get('note'))}};
-        if(id)op.id=Number(id);if(dirty)op.target_keys=[...selection];
+        if(id)op.id=Number(id);if(!id||dirty)op.target_keys=[...selection];
         await savePlan({week_start:loaded.week_start,operazioni:[op]});
       }else await post(id?'ajax/update_lista_spesa.php':'ajax/add_lista_spesa.php',fd);
       bootstrap.Modal.getInstance(document.getElementById('listaModal'))?.hide();await refresh(true);
@@ -136,7 +147,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       importForm.reset();bootstrap.Modal.getInstance(document.getElementById('importModal'))?.hide();await refresh(true);
     }catch(e){alert(e.message);}finally{busy=false;}
   });
-  window.GFShopping={open,toggle,remove,verified,refresh,weekToDate,dateToWeek,defaultWeek,perm,el,button};
+  window.GFShopping={open,toggle,remove,verified,refresh,weekToDate,dateToWeek,defaultWeek,perm,el,button,iconButton};
   refresh();setInterval(()=>refresh(),5000);
 });
 function openListaModal(item){window.GFShopping?.open(item);}
