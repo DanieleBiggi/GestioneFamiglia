@@ -18,6 +18,17 @@ const {chromium}=require('playwright');
   await context.addInitScript(()=>localStorage.setItem('gestioneFamiglia.menuWeekStart','2026-09-14'));
   const page=await context.newPage();page.on('pageerror',e=>console.error(e.message));
   await page.setViewportSize({width:390,height:640});
+  await page.goto(origin+'/Gestionale25/index.php');
+  await page.locator('#homeAgenda').waitFor();
+  await page.locator('#homeDinner').waitFor();
+  const homeLayout=await page.locator('.home-dashboard-grid').evaluate(e=>{
+    const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();
+    return {sideBySide:Math.abs(a.top-b.top)<2&&b.left>a.right,overflow:e.scrollWidth>e.clientWidth+1};
+  });
+  assert.equal(homeLayout.sideBySide,true);assert.equal(homeLayout.overflow,false);
+  await page.getByRole('link',{name:'Lista spesa',exact:false}).filter({visible:true}).last().waitFor();
+  await page.getByRole('button',{name:'Altre funzioni'}).click();
+  await page.locator('#altroModal').getByRole('link',{name:'Movimenti bancari',exact:true}).filter({visible:true}).waitFor();
   await page.goto(origin+'/Gestionale25/lista_spesa.php');
   for(const name of ['menu_week_shared.js','lista_spesa.js','verifica_menu_spesa.js']){
    const expected=crypto.createHash('sha256').update(fs.readFileSync(path.resolve(__dirname,'../../js',name))).digest('hex');

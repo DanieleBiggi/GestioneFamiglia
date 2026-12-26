@@ -1,5 +1,7 @@
 """HTTP integration tests against a disposable application and MySQL 5.6."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from hashlib import sha256
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -514,6 +516,46 @@ def run():
         assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),f"pr4-cleanup-000{idx}")["success"]
     assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: PR4 verifica, previsioni, condivisione, scambio, sostituzione, storico, rollback, isolamento REST/MCP")
+    # Home: calendario familiare, turni, spesa e lettura del menù senza generazione.
+    today=datetime.now(ZoneInfo("Europe/Rome")).date()
+    yesterday=today-timedelta(days=1)
+    tomorrow=today+timedelta(days=1)
+    event_a=int(sql(f"INSERT INTO eventi(titolo,data_evento,ora_evento) VALUES('Home evento A & test','{today}','17:00'); SELECT LAST_INSERT_ID()"))
+    event_span=int(sql(f"INSERT INTO eventi(titolo,data_evento,data_fine) VALUES('Home evento plurimo','{yesterday}','{tomorrow}'); SELECT LAST_INSERT_ID()"))
+    event_b=int(sql(f"INSERT INTO eventi(titolo,data_evento,ora_evento) VALUES('Home riservato B','{today}','09:00'); SELECT LAST_INSERT_ID()"))
+    event_future=int(sql(f"INSERT INTO eventi(titolo,data_evento) VALUES('Home evento futuro','{tomorrow}'); SELECT LAST_INSERT_ID()"))
+    sql(f"INSERT INTO eventi_eventi2famiglie(id_evento,id_famiglia) VALUES({event_a},101),({event_span},101),({event_b},202),({event_future},101)")
+    shift_type=int(sql("INSERT INTO turni_tipi(descrizione,ora_inizio,ora_fine,colore_bg) VALUES('Home turno A','07:00:00','14:00:00','#112233'); SELECT LAST_INSERT_ID()"))
+    shift=int(sql(f"INSERT INTO turni_calendario(id_famiglia,data,ora_inizio,ora_fine,id_tipo) VALUES(101,'{today}','00:00:00','00:00:00',{shift_type}); SELECT LAST_INSERT_ID()"))
+    sql("INSERT INTO lista_spesa(id_famiglia,nome,checked) VALUES(101,'Home prodotto acquistato',1),(101,'Home prodotto mancante',0),(202,'Home prodotto B',0)")
+    snapshot=sql("SELECT * FROM menu_cene_settimanale ORDER BY id")
+    home_a=request("index.php",family="family-a",raw=True)
+    home_b=request("index.php",family="family-b",raw=True)
+    assert 'id="homeDashboard"' in home_a and 'id="homeDinner"' in home_a
+    assert "Home evento A &amp; test" in home_a and "Home evento plurimo" in home_a and "Home turno A" in home_a
+    assert "07:00–14:00" in home_a and "17:00" in home_a
+    assert home_a.index("Home evento plurimo") < home_a.index("Home turno A") < home_a.index("Home evento A &amp; test")
+    assert "Home riservato B" not in home_a and "Home evento futuro" not in home_a
+    assert "Home riservato B" in home_b and "Home evento A" not in home_b and "Home turno A" not in home_b
+    for family,html in [(101,home_a),(202,home_b)]:
+        expected=int(sql(f"SELECT COUNT(*) FROM lista_spesa WHERE id_famiglia={family} AND checked=0"))
+        assert re.search(r'id="homeShoppingCount"[^>]*>\s*'+str(expected)+r'<',html)
+        assert 'id="salvadanaiCarousel"' not in html and 'id="searchResults"' not in html and 'id="recentMovimenti"' not in html
+        assert 'href="tutti_movimenti.php"' in html and 'href="tutti_movimenti_gestione.php"' in html
+    assert sql("SELECT * FROM menu_cene_settimanale ORDER BY id")==snapshot
+    # Fixed independent date for both saved and master paths, plus a weekend.
+    def dinner(date):
+        code='require "includes/db.php"; $conn->set_charset("utf8mb4"); require "includes/home_dashboard.php"; echo json_encode(home_dashboard_dinner($conn,101,new DateTimeImmutable($argv[1],new DateTimeZone("Europe/Rome"))));'
+        return json.loads(subprocess.check_output([os.environ.get("PHP_BIN","php"),"-r",code,date],cwd=app,text=True))
+    assert dinner("2030-01-07")["source"]=="master"
+    assert dinner("2030-01-12")=={"text":"","source":"none"}
+    assert sql("SELECT * FROM menu_cene_settimanale ORDER BY id")==snapshot
+    saved_id=int(sql("INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,piatto) VALUES(101,'2030-01-07','Lunedì','Home cena salvata'); SELECT LAST_INSERT_ID()"))
+    assert dinner("2030-01-07")=={"text":"Home cena salvata","source":"saved"}
+    sql(f"DELETE FROM menu_cene_settimanale WHERE id={saved_id}")
+    sql(f"DELETE FROM eventi_eventi2famiglie WHERE id_evento IN ({event_a},{event_span},{event_b},{event_future}); DELETE FROM eventi WHERE id IN ({event_a},{event_span},{event_b},{event_future}); DELETE FROM turni_calendario WHERE id={shift}; DELETE FROM turni_tipi WHERE id={shift_type}; DELETE FROM lista_spesa WHERE nome IN ('Home prodotto acquistato','Home prodotto mancante','Home prodotto B')")
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: home, impegni familiari, orari, isolamento, contatore spesa, lettura menu senza scritture")
     if os.environ.get("GF_MENU_BROWSER"):
         subprocess.run(["node", str(Path(__file__).with_name("spesa_browser.cjs"))], check=True)
     assert sql("SELECT * FROM lista_spesa")==groceries

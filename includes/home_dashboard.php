@@ -1,0 +1,109 @@
+<?php
+// Home: sole letture, sempre circoscritte alla famiglia della sessione.
+require_once __DIR__ . '/menu_cene_master.php';
+require_once __DIR__ . '/../api/v1/menu_cene_edit_helper.php';
+
+function home_dashboard_time(?string $value): ?string
+{
+    if (!preg_match('/^([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/D', trim((string)$value), $m)) {
+        return null;
+    }
+    return sprintf('%02d:%s', (int)$m[1], $m[2]);
+}
+
+function home_dashboard_day_label(DateTimeImmutable $day): string
+{
+    $days = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
+    $months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+    return $days[(int)$day->format('N') - 1] . ' ' . $day->format('j') . ' ' . $months[(int)$day->format('n') - 1];
+}
+
+/** Gli eventi pluriennali/plurigiornalieri compaiono anche nelle giornate intermedie. */
+function home_dashboard_events(mysqli $db, int $family, DateTimeImmutable $day): array
+{
+    if ($family <= 0) return [];
+    $date = $day->format('Y-m-d');
+    $stmt = $db->prepare('SELECT e.id, e.titolo, e.data_evento, e.ora_evento, e.data_fine, e.ora_fine
+        FROM eventi e WHERE e.data_evento <= ? AND COALESCE(e.data_fine, e.data_evento) >= ?
+        AND EXISTS (SELECT 1 FROM eventi_eventi2famiglie f WHERE f.id_evento=e.id AND f.id_famiglia=?)
+        ORDER BY e.data_evento, e.ora_evento, e.id');
+    $stmt->bind_param('ssi', $date, $date, $family);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $items = [];
+    foreach ($rows as $row) {
+        $start = $row['data_evento'] === $date ? home_dashboard_time($row['ora_evento']) : null;
+        $end = ($row['data_fine'] ?: $row['data_evento']) === $date ? home_dashboard_time($row['ora_fine']) : null;
+        $time = $start ?? ($end !== null ? 'Fino alle ' . $end : 'Tutto il giorno');
+        if ($start !== null && $end !== null && $end !== $start) $time .= '–' . $end;
+        $items[] = ['kind' => 'event', 'title' => trim((string)$row['titolo']) ?: 'Evento',
+            'time' => $time, 'sort' => $start ?? '', 'id' => (int)$row['id']];
+    }
+    return $items;
+}
+
+function home_dashboard_shifts(mysqli $db, int $family, DateTimeImmutable $day): array
+{
+    if ($family <= 0) return [];
+    $date = $day->format('Y-m-d');
+    // Stessi orari di default usati dal calendario turni.
+    $stmt = $db->prepare("SELECT t.id, tp.descrizione,
+        COALESCE(NULLIF(t.ora_inizio,'00:00:00'), tp.ora_inizio) AS ora_inizio,
+        COALESCE(NULLIF(t.ora_fine,'00:00:00'), tp.ora_fine) AS ora_fine
+        FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo
+        WHERE t.id_famiglia=? AND t.data=? ORDER BY ora_inizio, t.id");
+    $stmt->bind_param('is', $family, $date);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    $items = [];
+    foreach ($rows as $row) {
+        $start = home_dashboard_time($row['ora_inizio']);
+        $end = home_dashboard_time($row['ora_fine']);
+        $time = $start ?? ($end !== null ? 'Fino alle ' . $end : 'Senza orario');
+        if ($start !== null && $end !== null && $end !== $start) $time .= '–' . $end;
+        $items[] = ['kind' => 'shift', 'title' => trim((string)$row['descrizione']) ?: 'Turno',
+            'time' => $time, 'sort' => $start ?? '', 'id' => (int)$row['id']];
+    }
+    return $items;
+}
+
+function home_dashboard_sort(array $items): array
+{
+    usort($items, static fn($a, $b) => [$a['sort'], $a['kind'], $a['id']] <=> [$b['sort'], $b['kind'], $b['id']]);
+    return $items;
+}
+
+/** Controlla prima il menù salvato, poi il master. Non materializza la settimana. */
+function home_dashboard_dinner(mysqli $db, int $family, DateTimeImmutable $day): array
+{
+    $result = ['text' => '', 'source' => 'none'];
+    if ($family <= 0 || (int)$day->format('N') > 5) return $result;
+    $monday = menu_cene_week_start($day);
+    $week = $monday->format('Y-m-d');
+    $weekday = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'][(int)$day->format('N') - 1];
+    $stmt = $db->prepare('SELECT giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id DESC');
+    $stmt->bind_param('is', $family, $week);
+    $stmt->execute();
+    $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+    $stmt->close();
+    foreach ($rows as $row) {
+        if (gf_menu_normalize_day((string)$row['giorno']) === $weekday) {
+            return ['text' => trim((string)$row['piatto']), 'source' => 'saved'];
+        }
+    }
+    $plan = menu_cene_plan($monday, menu_cene_effective_config($db, $family));
+    return ['text' => trim(menu_cene_format_dish($plan['giorni'][$weekday] ?? [])), 'source' => 'master'];
+}
+
+function home_dashboard_pending_shopping(mysqli $db, int $family): int
+{
+    if ($family <= 0) return 0;
+    $stmt = $db->prepare('SELECT COUNT(*) AS pending FROM lista_spesa WHERE id_famiglia=? AND checked=0');
+    $stmt->bind_param('i', $family);
+    $stmt->execute();
+    $row = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
+    return (int)$row['pending'];
+}
