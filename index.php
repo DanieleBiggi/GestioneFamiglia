@@ -3,12 +3,42 @@
 include 'includes/db.php';
 require_once 'includes/permissions.php';
 if (!has_permission($conn, 'page:index.php', 'view')) { http_response_code(403); exit('Accesso negato'); }
-require_once 'includes/render_movimento.php';
+require_once 'includes/home_dashboard.php';
 include 'includes/header.php';
 
-// Limit data to the current user when fetching personal balances
-$idUtente = $_SESSION['utente_id'] ?? 0;
-$idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
+$idFamiglia = (int)($_SESSION['id_famiglia_gestione'] ?? 0);
+$today = new DateTimeImmutable('today', new DateTimeZone('Europe/Rome'));
+$canCalendar = has_permission($conn, 'page:turni.php', 'view');
+$canEvents = has_permission($conn, 'page:eventi.php', 'view');
+$canDinner = has_permission($conn, 'page:menu_cene.php', 'view') && has_permission($conn, 'ajax:get_menu_cene', 'view');
+$canShoppingCount = has_permission($conn, 'page:lista_spesa.php', 'view') && has_permission($conn, 'ajax:get_lista_spesa', 'view');
+$agenda = [];
+$agendaUnavailable = false;
+$dinner = ['text' => '', 'source' => 'none'];
+$pendingShopping = null;
+// Un errore in un singolo servizio non deve rendere la home inutilizzabile.
+if ($idFamiglia > 0) {
+    if ($canEvents || $canCalendar) {
+        try { $agenda = home_dashboard_events($conn, $idFamiglia, $today); }
+        catch (Throwable $e) { $agendaUnavailable = true; error_log('Home eventi: ' . $e->getMessage()); }
+    }
+    if ($canCalendar) {
+        try { $agenda = array_merge($agenda, home_dashboard_shifts($conn, $idFamiglia, $today)); }
+        catch (Throwable $e) { $agendaUnavailable = true; error_log('Home turni: ' . $e->getMessage()); }
+    }
+    $agenda = home_dashboard_sort($agenda);
+    if ($canDinner) {
+        try { $dinner = home_dashboard_dinner($conn, $idFamiglia, $today); }
+        catch (Throwable $e) { $dinner['source'] = 'error'; error_log('Home menu: ' . $e->getMessage()); }
+    }
+    if ($canShoppingCount) {
+        try { $pendingShopping = home_dashboard_pending_shopping($conn, $idFamiglia); }
+        catch (Throwable $e) { error_log('Home spesa: ' . $e->getMessage()); }
+    }
+}
+$calendarHref = $canCalendar ? 'turni.php' : 'eventi.php';
+$menuWeek = menu_cene_week_start((int)$today->format('N') > 5 ? $today->modify('next monday') : $today)->format('Y-m-d');
+
 
 $utilityServices = [
     [
@@ -30,6 +60,14 @@ $utilityServices = [
         'href' => 'upload_movimenti.php',
         'icon' => 'bi-cloud-upload',
         'label' => 'Carica file',
+        'permission' => 'page:index.php-movimenti',
+        'show_in_modal' => true,
+    ],
+    [
+        'href' => 'tutti_movimenti.php',
+        'desktop_href' => 'tutti_movimenti_gestione.php',
+        'icon' => 'bi-list-ul',
+        'label' => 'Movimenti bancari',
         'permission' => 'page:index.php-movimenti',
         'show_in_modal' => true,
     ],
@@ -179,8 +217,8 @@ $remainingUtilities = array_values(array_filter($availableUtilities, function ($
 
 $hasAdditionalUtilities = !empty($remainingUtilities);
 
-$renderUtilityGrid = function () use ($firstUtilities, $remainingUtilities, $hasAdditionalUtilities) {
-    if (empty($firstUtilities)) {
+$renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, $pendingShopping) {
+    if (empty($firstUtilities) && !$hasAdditionalUtilities) {
         return;
     }
     ?>
@@ -188,9 +226,14 @@ $renderUtilityGrid = function () use ($firstUtilities, $remainingUtilities, $has
       <?php foreach ($firstUtilities as $utility): ?>
         <div class="col-4 col-md-2">
           <a href="<?= htmlspecialchars($utility['href'], ENT_QUOTES, 'UTF-8') ?>" class="text-decoration-none text-white">
-            <div class="badge-etichetta rounded-circle d-flex align-items-center justify-content-center mx-auto mb-1"
+            <div class="badge-etichetta rounded-circle d-flex align-items-center justify-content-center mx-auto mb-1 position-relative"
                  style="width:50px;height:50px">
-              <i class="bi <?= htmlspecialchars($utility['icon'], ENT_QUOTES, 'UTF-8') ?> fs-4"></i>
+              <i class="bi <?= htmlspecialchars($utility['icon'], ENT_QUOTES, 'UTF-8') ?> fs-4" aria-hidden="true"></i>
+              <?php if ($utility['href'] === 'lista_spesa.php' && $pendingShopping !== null && $pendingShopping > 0): ?>
+                <span id="homeShoppingCount" class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-primary">
+                  <?= $pendingShopping ?><span class="visually-hidden"> prodotti da acquistare</span>
+                </span>
+              <?php endif; ?>
             </div>
             <div class="small"><?= htmlspecialchars($utility['label'], ENT_QUOTES, 'UTF-8') ?></div>
           </a>
@@ -207,172 +250,78 @@ $renderUtilityGrid = function () use ($firstUtilities, $remainingUtilities, $has
     <?php
 };
 
-$salvadanai = [];
-$salvadanaiVisibili = [];
-if ($idFamiglia) {
-    $stmt = $conn->prepare("SELECT s.id_salvadanaio, s.nome_salvadanaio, s.importo_attuale, MAX(b.importo) AS importo, COALESCE(MAX(u.nascosto),0) AS nascosto, COALESCE(MAX(u.preferito),0) AS preferito FROM salvadanai s JOIN budget b ON b.id_salvadanaio = s.id_salvadanaio LEFT JOIN utenti2salvadanai u ON u.id_salvadanaio = s.id_salvadanaio AND u.id_utente = ? WHERE b.id_famiglia = ? AND b.data_scadenza > CURDATE() GROUP BY s.id_salvadanaio, s.nome_salvadanaio, s.importo_attuale");
-    $stmt->bind_param('ii', $idUtente, $idFamiglia);
-    $stmt->execute();
-    $res = $stmt->get_result();
-    while ($row = $res->fetch_assoc()) {
-        $salvadanai[] = $row;
-        if (!$row['nascosto']) {
-            $salvadanaiVisibili[] = $row;
-        }
-    }
-    usort($salvadanaiVisibili, fn($a,$b) => $b['preferito'] <=> $a['preferito']);
-    $stmt->close();
-}
-
-if (has_permission($conn, 'page:index.php-movimenti', 'view')): ?>
-<?php if (!empty($salvadanaiVisibili)): ?>
-<div id="salvadanaiCarousel" class="carousel slide mb-3" data-bs-interval="false">
-  
-  <div class="carousel-inner">
-    <?php foreach ($salvadanaiVisibili as $k => $s): ?>
-    <div class="carousel-item <?= $k === 0 ? 'active' : '' ?>">
-      <div class="text-center">
-        <div class="d-flex justify-content-center align-items-center">
-          <h5 class="mb-1 me-2"><?= htmlspecialchars($s['nome_salvadanaio']) ?></h5>
-          <span class="badge bg-secondary"><?= number_format($s['importo'], 2, ',', '.') ?></span>
-        </div>
-        <div class="fs-3"><?= number_format($s['importo_attuale'], 2, ',', '.') ?></div>
-      </div>
-    </div>
-    <?php endforeach; ?>
-  </div>
-  <div class="carousel-indicators" style="position: static;margin-top: 0.5rem;">
-    <?php foreach ($salvadanaiVisibili as $k => $s): ?>
-      <button type="button" data-bs-target="#salvadanaiCarousel" data-bs-slide-to="<?= $k ?>" class="<?= $k === 0 ? 'active' : '' ?>" aria-current="<?= $k === 0 ? 'true' : 'false' ?>" aria-label="Slide <?= $k + 1 ?>"></button>
-    <?php endforeach; ?>
-  </div>
-</div>
-<?php endif; ?>
-
-<div class="text-end mb-3">
-  <button class="btn btn-sm btn-outline-light" data-bs-toggle="modal" data-bs-target="#salvadanaiModal"><i class="bi bi-gear"></i></button>
-</div>
-
-<div class="modal fade" id="salvadanaiModal" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content bg-dark text-white">
-      <div class="modal-header">
-        <h5 class="modal-title">Gestione salvadanai</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <form id="salvadanaiForm">
-          <?php foreach ($salvadanai as $s): ?>
-          <div class="d-flex justify-content-between align-items-center mb-2 salvadanaio-item" data-id="<?= $s['id_salvadanaio'] ?>" data-nascosto="<?= $s['nascosto'] ?>" data-preferito="<?= $s['preferito'] ?>">
-            <span><?= htmlspecialchars($s['nome_salvadanaio']) ?></span>
-            <div>
-              <i class="me-3 toggle-preferito bi <?= $s['preferito'] ? 'bi-star-fill text-warning' : 'bi-star' ?>"></i>
-              <i class="toggle-nascosto bi <?= $s['nascosto'] ? 'bi-eye-slash' : 'bi-eye' ?>"></i>
-            </div>
-          </div>
-          <?php endforeach; ?>
-        </form>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Chiudi</button>
-        <button type="button" class="btn btn-primary" id="saveSalvadanai">Salva</button>
-      </div>
-    </div>
-  </div>
-</div>
-<?php $renderUtilityGrid(); ?>
-
-<input type="text" id="search" class="form-control bg-dark text-white border-secondary mb-3" placeholder="Cerca nei movimenti">
-<div id="searchResults"></div>
-
-<?php
-  $movimenti_revolut = "";
-  if (isset($_SESSION['id_famiglia_gestione']) && $_SESSION['id_famiglia_gestione'] == 1)
-  {
-    $movimenti_revolut = 
-      "SELECT id_movimento_revolut AS id, COALESCE(NULLIF(descrizione_extra,''), description) AS descrizione, bm.descrizione_extra,
-                   started_date AS data_operazione, amount,
-                   (SELECT GROUP_CONCAT(CONCAT(e.id_etichetta, ':', e.descrizione) SEPARATOR ',')
-                      FROM bilancio_etichette2operazioni eo
-                      JOIN bilancio_etichette e ON e.id_etichetta = eo.id_etichetta
-                     WHERE eo.id_tabella = bm.id_movimento_revolut AND eo.tabella_operazione='movimenti_revolut') AS etichette,
-                   bm.id_gruppo_transazione, g.descrizione AS gruppo_descrizione, 'revolut' AS source, 'movimenti_revolut' AS tabella, null as mezzo
-            FROM v_movimenti_revolut_filtrati bm
-            LEFT JOIN bilancio_gruppi_transazione g ON g.id_gruppo_transazione = bm.id_gruppo_transazione
-            UNION ALL";
+?>
+<style>
+  .home-dashboard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+    align-items: stretch;
   }
- $sql = "SELECT * FROM (
-            ".$movimenti_revolut."
-            SELECT be.id_entrata AS id, COALESCE(NULLIF(be.descrizione_extra,''), be.descrizione_operazione) AS descrizione, be.descrizione_extra,
-                   be.data_operazione, be.importo AS amount,
-                   (SELECT GROUP_CONCAT(CONCAT(e.id_etichetta, ':', e.descrizione) SEPARATOR ',')
-                      FROM bilancio_etichette2operazioni eo
-                      JOIN bilancio_etichette e ON e.id_etichetta = eo.id_etichetta
-                     WHERE eo.id_tabella = be.id_entrata AND eo.tabella_operazione='bilancio_entrate') AS etichette,
-                   be.id_gruppo_transazione, g.descrizione AS gruppo_descrizione, 'ca' AS source, 'bilancio_entrate' AS tabella, be.mezzo
-            FROM bilancio_entrate be
-            LEFT JOIN bilancio_gruppi_transazione g ON g.id_gruppo_transazione = be.id_gruppo_transazione
-            WHERE be.id_utente = {$idUtente}
-            UNION ALL
-            SELECT bu.id_uscita AS id, COALESCE(NULLIF(bu.descrizione_extra,''), bu.descrizione_operazione) AS descrizione, bu.descrizione_extra,
-                   bu.data_operazione, -bu.importo AS amount,
-                   (SELECT GROUP_CONCAT(CONCAT(e.id_etichetta, ':', e.descrizione) SEPARATOR ',')
-                      FROM bilancio_etichette2operazioni eo
-                      JOIN bilancio_etichette e ON e.id_etichetta = eo.id_etichetta
-                     WHERE eo.id_tabella = bu.id_uscita AND eo.tabella_operazione='bilancio_uscite') AS etichette,
-                   bu.id_gruppo_transazione, g.descrizione AS gruppo_descrizione, 'ca' AS source, 'bilancio_uscite' AS tabella, bu.mezzo
-            FROM bilancio_uscite bu
-            LEFT JOIN bilancio_gruppi_transazione g ON g.id_gruppo_transazione = bu.id_gruppo_transazione
-            WHERE bu.id_utente = {$idUtente}
-        ) t
-        ORDER BY data_operazione DESC LIMIT 3";
-
-$result = $conn->query($sql);
-
-if ($result && $result->num_rows > 0): ?>
-  <div id="recentMovimenti" class="list-group">
-    <?php while($row = $result->fetch_assoc()): ?>
-      <?php render_movimento($row); ?>
-    <?php endwhile; ?>
-
+  .home-dashboard-card { min-width: 0; overflow-wrap: anywhere; }
+  .home-dashboard-title { font-size: 1rem; line-height: 1.25; }
+  .home-dashboard-entry + .home-dashboard-entry { border-top: 1px solid var(--bs-border-color-translucent); }
+  .home-dashboard-dinner { white-space: pre-line; }
+  @media (max-width: 340px) {
+    .home-dashboard-grid { grid-template-columns: minmax(0,1fr); }
+  }
+  @media (min-width: 341px) {
+    .home-dashboard-grid > :only-child { grid-column: 1 / -1; }
+  }
+</style>
+<?php if ($idFamiglia > 0 && ($canCalendar || $canEvents || $canDinner)): ?>
+<section id="homeDashboard" class="mb-4" aria-labelledby="homeToday">
+  <h1 id="homeToday" class="h5 mb-3"><?= htmlspecialchars(home_dashboard_day_label($today), ENT_QUOTES, 'UTF-8') ?></h1>
+  <div class="home-dashboard-grid">
+    <?php if ($canCalendar || $canEvents): ?>
+      <section id="homeAgenda" class="home-dashboard-card card bg-dark text-white border-secondary rounded-3">
+        <div class="card-body p-2 p-sm-3 d-flex flex-column">
+          <h2 class="home-dashboard-title fw-semibold mb-2"><i class="bi bi-calendar-event me-1" aria-hidden="true"></i>Impegni di oggi</h2>
+          <?php if (!$agenda && !$agendaUnavailable): ?>
+            <p class="small mb-2">Nessun impegno in programma.</p>
+          <?php endif; ?>
+          <?php foreach (array_slice($agenda, 0, 5) as $entry): ?>
+            <div class="home-dashboard-entry py-2">
+              <div class="small opacity-75"><?= htmlspecialchars($entry['time'], ENT_QUOTES, 'UTF-8') ?></div>
+              <div class="small fw-semibold">
+                <?php if ($entry['kind'] === 'shift'): ?><i class="bi bi-clock me-1" aria-label="Turno"></i><?php endif; ?>
+                <?= htmlspecialchars($entry['title'], ENT_QUOTES, 'UTF-8') ?>
+              </div>
+            </div>
+          <?php endforeach; ?>
+          <?php if (count($agenda) > 5): ?><p class="small mb-2">+<?= count($agenda) - 5 ?> altri impegni</p><?php endif; ?>
+          <?php if ($agendaUnavailable): ?><p class="small mb-2">Alcuni impegni non disponibili.</p><?php endif; ?>
+          <a class="small mt-auto pt-2 link-light" href="<?= $calendarHref ?>">Apri calendario <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        </div>
+      </section>
+    <?php endif; ?>
+    <?php if ($canDinner): ?>
+      <section id="homeDinner" class="home-dashboard-card card bg-dark text-white border-secondary rounded-3">
+        <div class="card-body p-2 p-sm-3 d-flex flex-column">
+          <h2 class="home-dashboard-title fw-semibold mb-2"><i class="bi bi-egg-fried me-1" aria-hidden="true"></i>A tavola</h2>
+          <div class="small opacity-75 mb-1">Cena</div>
+          <?php if ($dinner['text'] !== ''): ?>
+            <div class="home-dashboard-dinner fw-semibold mb-2"><?= htmlspecialchars($dinner['text'], ENT_QUOTES, 'UTF-8') ?></div>
+            <?php if ($dinner['source'] === 'master'): ?><p class="small opacity-75 mb-2">Prevista dal master</p><?php endif; ?>
+          <?php elseif ($dinner['source'] === 'error'): ?>
+            <p class="small mb-2">Menù non disponibile.</p>
+          <?php else: ?>
+            <p class="small mb-2">Nessuna cena programmata per oggi.</p>
+          <?php endif; ?>
+          <a class="small mt-auto pt-2 link-light" href="menu_cene.php" data-week-start="<?= $menuWeek ?>" onclick="window.GestioneMenuWeek?.set(this.dataset.weekStart)">Apri menù <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        </div>
+      </section>
+    <?php endif; ?>
   </div>
-
-  <div class="text-center mt-3">
-    <a href="tutti_movimenti.php" class="btn btn-outline-light btn-sm d-md-none">Visualizza tutti</a>
-    <a href="tutti_movimenti_gestione.php" class="btn btn-outline-light btn-sm d-none d-md-inline-block">Visualizza tutti</a>
-  </div>
-<?php else: ?>
-  <p class="text-center text-muted">Nessun movimento presente.</p>
+</section>
+<?php if ($canDinner): ?>
+<script src="js/menu_week_shared.js?v=<?= hash_file('sha256', __DIR__ . '/js/menu_week_shared.js') ?>"></script>
+<?php endif; ?>
 <?php endif; ?>
 
- <!-- Modal conferma eliminazione -->
- <div class="modal fade" id="deleteModal" tabindex="-1">
-   <div class="modal-dialog">
-     <div class="modal-content bg-dark text-white">
-       <div class="modal-header">
-         <h5 class="modal-title">Conferma eliminazione</h5>
-         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-       </div>
-       <div class="modal-body">
-         Sei sicuro di voler eliminare questo movimento?
-       </div>
-       <div class="modal-footer">
-         <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annulla</button>
-         <button type="button" class="btn btn-danger" id="confirmDelete">Elimina</button>
-       </div>
-     </div>
-   </div>
- </div>
-
- <script src="js/index.js"></script>
- <script src="js/delete_movimento.js"></script>
-<?php else: ?>
-<?php if (!empty($firstUtilities)): ?>
-  <?php $renderUtilityGrid(); ?>
-<?php else: ?>
+<?php $renderUtilityGrid(); ?>
+<?php if (empty($firstUtilities) && !$hasAdditionalUtilities): ?>
   <p class="text-center text-muted">Nessun servizio disponibile.</p>
-<?php endif; ?>
-<p class="text-center text-muted">Movimenti non disponibili per questa famiglia.</p>
 <?php endif; ?>
 
 <?php if (!empty($remainingUtilities) && $hasAdditionalUtilities): ?>
@@ -386,9 +335,17 @@ if ($result && $result->num_rows > 0): ?>
       <div class="modal-body">
         <div class="d-grid gap-2">
           <?php foreach ($remainingUtilities as $utility): ?>
-          <a href="<?= htmlspecialchars($utility['href'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-light w-100 text-start d-flex align-items-center">
-            <i class="bi <?= htmlspecialchars($utility['icon'], ENT_QUOTES, 'UTF-8') ?> me-2"></i><?= htmlspecialchars($utility['label'], ENT_QUOTES, 'UTF-8') ?>
-          </a>
+          <?php if (isset($utility['desktop_href'])): ?>
+            <?php foreach ([[$utility['href'], 'd-flex d-md-none'], [$utility['desktop_href'], 'd-none d-md-flex']] as [$href, $visibility]): ?>
+              <a href="<?= htmlspecialchars($href, ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-light w-100 text-start align-items-center <?= $visibility ?>">
+                <i class="bi <?= htmlspecialchars($utility['icon'], ENT_QUOTES, 'UTF-8') ?> me-2" aria-hidden="true"></i><?= htmlspecialchars($utility['label'], ENT_QUOTES, 'UTF-8') ?>
+              </a>
+            <?php endforeach; ?>
+          <?php else: ?>
+            <a href="<?= htmlspecialchars($utility['href'], ENT_QUOTES, 'UTF-8') ?>" class="btn btn-outline-light w-100 text-start d-flex align-items-center">
+              <i class="bi <?= htmlspecialchars($utility['icon'], ENT_QUOTES, 'UTF-8') ?> me-2" aria-hidden="true"></i><?= htmlspecialchars($utility['label'], ENT_QUOTES, 'UTF-8') ?>
+            </a>
+          <?php endif; ?>
           <?php endforeach; ?>
         </div>
       </div>
