@@ -545,7 +545,7 @@ def run():
     assert sql("SELECT * FROM menu_cene_settimanale ORDER BY id")==snapshot
     # Fixed independent date for both saved and master paths, plus a weekend.
     def dinner(date):
-        code='require "includes/db.php"; require "includes/home_dashboard.php"; echo json_encode(home_dashboard_dinner($conn,101,new DateTimeImmutable($argv[1],new DateTimeZone("Europe/Rome"))));'
+        code='require "includes/db.php"; $conn->set_charset("utf8mb4"); require "includes/home_dashboard.php"; echo json_encode(home_dashboard_dinner($conn,101,new DateTimeImmutable($argv[1],new DateTimeZone("Europe/Rome"))));'
         return json.loads(subprocess.check_output([os.environ.get("PHP_BIN","php"),"-r",code,date],cwd=app,text=True))
     assert dinner("2030-01-07")["source"]=="master"
     assert dinner("2030-01-12")=={"text":"","source":"none"}
