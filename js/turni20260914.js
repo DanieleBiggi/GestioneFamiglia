@@ -94,8 +94,8 @@ document.addEventListener('DOMContentLoaded', () => {
           turno.dataset.id = t.id;
           turno.dataset.date = dateStr;
           turno.dataset.id_tipo = t.id_tipo;
-          turno.dataset.ora_inizio = t.ora_inizio;
-          turno.dataset.ora_fine = t.ora_fine;
+          turno.dataset.ora_inizio = t.ora_inizio ?? '';
+          turno.dataset.ora_fine = t.ora_fine ?? '';
           turno.dataset.bambini = t.id_utenti_bambini || '';
           turno.dataset.note = t.note || '';
           if(t.iniziali_bambini){
@@ -119,7 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
         items.push({time:ev.data_evento.slice(11,19), el:evento});
       });
-      items.sort((a,b)=>a.time.localeCompare(b.time));
+      items.sort((a,b)=>String(a.time ?? '').localeCompare(String(b.time ?? '')));
       items.forEach(it=>turniContainer.appendChild(it.el));
       col.appendChild(turniContainer);
       dateCells[dateStr]={cell:col,row:row,index:colIndex};
@@ -467,7 +467,7 @@ document.addEventListener('DOMContentLoaded', () => {
           for(const row of rows){
             const r=row.after||row;
             const before=row.before;
-            const fmt=x=>x.data+' '+x.ora_inizio+'–'+x.ora_fine+' (tipo '+x.id_tipo+')';
+            const fmt=x=>x.data+' '+((!x.ora_inizio||x.ora_inizio==='00:00:00')&&(!x.ora_fine||x.ora_fine==='00:00:00')?'giornata intera':(x.ora_inizio||'—')+'–'+(x.ora_fine||'—'))+' (tipo '+x.id_tipo+')';
             lines.push(({insert:'Inserimento',update:'Aggiornamento',delete:'Archiviazione'}[name]||name)+': '+(before?fmt(before)+' → ':'')+fmt(r));
           }
         }

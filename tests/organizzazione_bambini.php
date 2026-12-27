@@ -35,6 +35,7 @@ check(count($r['fasce_non_confermate'])===1&&$r['fasce_non_confermate'][0]['iniz
 check(count($r['coperture_automatiche'])===2,'Notte e pomeriggio automatici');
 $scenario['regole'][2]['margine_dopo']=30;$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['fine']==='14:42','Margine rientro');
 $scenario['turni_disponibilita']=[];$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['motivo']==='disponibilita_non_verificata','Turno assente non è riposo');
+$scenario['turni_disponibilita']=[['data'=>$day,'id_tipo'=>1,'ora_inizio'=>null,'ora_fine'=>null]];$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['motivo']==='disponibilita_non_verificata','Turno lavorativo senza orario non è riposo');
 $scenario['turni_disponibilita']=[['data'=>$day,'id_tipo'=>2]];check(!gf_b_resolved($scenario,$day,$day)['fasce_non_confermate'],'Riposo esplicito');
 $weekend='2027-01-16';$scenario['periodi'][0]['dal']=$scenario['periodi'][0]['al']=$weekend;$scenario['assegnazioni']=[];$scenario['turni_disponibilita']=[];
 check(!gf_b_resolved($scenario,$weekend,$weekend)['fasce_non_confermate'],'Sabato ordinario');

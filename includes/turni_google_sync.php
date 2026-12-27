@@ -71,8 +71,10 @@ function gf_tg_row($event,array $map,array $types,DateTimeImmutable $from,DateTi
     }else{
         if($end->getDate()!==(new DateTimeImmutable($day,$zone))->modify('+1 day')->format('Y-m-d'))
             throw new RuntimeException('Turno giornaliero multiplo non rappresentabile');
-        $a=$types[$type]['ora_inizio'];$b=$types[$type]['ora_fine'];
-        if($a!=='00:00:00'||$b!=='00:00:00')throw new RuntimeException('Evento senza orario: verificare tipo riposo');
+        // NULL in the type catalogue means no scheduled hours. The shift table uses zero as its sentinel.
+        if(!in_array($types[$type]['ora_inizio'],[null,'00:00:00'],true)||!in_array($types[$type]['ora_fine'],[null,'00:00:00'],true))
+            throw new RuntimeException('Evento senza orario: verificare tipo turno');
+        $a='00:00:00';$b='00:00:00';
     }
     $id=(string)$event->getId();
     if($id===''||strlen($id)>255)throw new RuntimeException('ID Google non valido');
