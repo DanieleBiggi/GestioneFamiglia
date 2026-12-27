@@ -67,6 +67,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const meta = document.createElement('div');
       meta.className = 'mt-2 d-flex flex-column gap-1';
 
+      if (item.note?.trim()) {
+        const note = document.createElement('div');
+        note.className = 'small text-break border-top pt-1';
+        note.style.whiteSpace = 'pre-wrap';
+        const label = document.createElement('span');
+        label.className = 'fw-semibold';
+        label.textContent = 'Nota: ';
+        note.append(label, document.createTextNode(item.note));
+        meta.appendChild(note);
+      }
+
       if (item.turni?.length) {
         const turniBlock = document.createElement('div');
         turniBlock.className = 'small';
@@ -229,7 +240,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btn) {
       const item = lastPayload?.items.find(entry => String(entry.id) === btn.dataset.id);
       if (!item) return;
-      openEditMenuModal(item);
+      openEditMenuModal(item, lastPayload.note_configurabili === true);
       setupPickers(item);
     }
   });
@@ -302,7 +313,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshMenu();
 });
 
-function openEditMenuModal(item) {
+function openEditMenuModal(item, notesEnabled = false) {
   const form = document.getElementById('editMenuForm');
   const modalEl = document.getElementById('editMenuModal');
   if (form && modalEl) {
@@ -311,6 +322,12 @@ function openEditMenuModal(item) {
     form.querySelector('[name="revision"]').value = item?.revision || '';
     form.querySelector('[name="giorno"]').value = item?.giorno || '';
     form.querySelector('[name="piatto"]').value = item?.piatto || '';
+    const note = form.querySelector('[name="note"]');
+    if (note) {
+      note.disabled = !notesEnabled;
+      note.value = item?.note || '';
+      document.getElementById('weekNoteGroup').hidden = !notesEnabled;
+    }
     new bootstrap.Modal(modalEl).show();
   }
 }

@@ -41,6 +41,8 @@ INSERT INTO lista_spesa (id_famiglia,nome) VALUES (101,'Spesa storica');
 SQL
 mysql_test < sql/migrations/20261124_menu_relazionale.sql
 mysql_test < sql/migrations/20261223_menu_settimanale.sql
+mysql_test < sql/migrations/20261229_menu_note_giorno.sql
+mysql_test < sql/migrations/20261229_menu_note_giorno.sql
 mysql_test <<'SQL'
 INSERT INTO piatti(id_famiglia,nome,nome_hash) VALUES(101,'Fixture migrazione spesa',SHA2('fixture migrazione spesa',256));
 SET @dish=LAST_INSERT_ID();

@@ -2,6 +2,13 @@
 require_once __DIR__.'/menu_cene_master.php';
 require_once __DIR__.'/spesa_link_lifecycle.php';
 
+/** Allows the existing menu to keep working until the additive migration is applied. */
+function menu_week_has_notes(mysqli $db): bool {
+    $q=$db->query("SHOW COLUMNS FROM menu_cene_settimanale LIKE 'note'");
+    $exists=$q->num_rows>0; $q->free();
+    return $exists;
+}
+
 /** The text remains authoritative for display. Links are optional per occurrence. */
 function menu_week_catalog(mysqli $db, int $family): array {
     $q=$db->prepare('SELECT id_piatto,nome FROM piatti WHERE id_famiglia=? AND attivo=1 ORDER BY nome,id_piatto');
@@ -44,8 +51,10 @@ function menu_week_links(mysqli $db,int $family,int $menuId): array {
     return array_map(static fn($r)=>menu_week_link((int)$r['id_piatto'],$r['nome'],$r['tipo'],(int)$r['ordine']),$rows);
 }
 
-function menu_week_revision(string $text,array $links): string {
-    return hash('sha256',json_encode([$text,$links],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+function menu_week_revision(string $text,array $links,?string $note=null): string {
+    $data=[$text,$links];
+    if($note!==null&&$note!=='')$data[]=$note;
+    return hash('sha256',json_encode($data,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
 }
 
 /** Match only existing/explicit selections to retained text, never auto-link free text. */

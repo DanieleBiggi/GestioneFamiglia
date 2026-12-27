@@ -316,12 +316,26 @@ def run():
     foreign = b_week["catalogo"][0]["id_piatto"]
     dish_id = first["collegamenti"][0]["id_piatto"]
     row_id = first["id"]
-    def edit(row, text, selection=None, status=200, family="family-a"):
-        return request("ajax/update_menu_cena.php", family=family, status=status, form={
-            "id":row["id"], "piatto":text, "revision":row["revision"],
-            "catalogo":json.dumps(selection or [])})
+    def edit(row, text, selection=None, status=200, family="family-a", note=None):
+        form={"id":row["id"], "piatto":text, "revision":row["revision"],
+              "catalogo":json.dumps(selection or [])}
+        if note is not None: form["note"]=note
+        return request("ajax/update_menu_cena.php", family=family, status=status, form=form)
     assert not edit(first,"Libero",[{"id_piatto":foreign,"tipo":"principale"}],422)["success"]
     assert not edit(first,"Libero",status=404,family="family-b")["success"]
+    assert request(week_path,family="family-a")["items"][0]==first
+
+    # A note belongs to a day, never to a dish or another family.
+    assert weeks[0]["note_configurabili"] is True
+    assert not edit(first,first["piatto"],status=422,note="x"*1001)["success"]
+    assert not edit(first,first["piatto"],status=404,family="family-b",note="riservata")["success"]
+    assert edit(first,first["piatto"],note="Ospiti & preparazione")["success"]
+    noted=request(week_path,family="family-a")["items"][0]
+    assert noted["note"]=="Ospiti & preparazione" and noted["collegamenti"]==first["collegamenti"]
+    assert not edit(first,first["piatto"],status=409,note="stale")["success"]
+    assert edit(noted,noted["piatto"])["success"]
+    assert request(week_path,family="family-a")["items"][0]["note"]=="Ospiti & preparazione"
+    assert edit(noted,noted["piatto"],note="")["success"]
     assert request(week_path,family="family-a")["items"][0]==first
 
     # Recipe association is deliberately different from the displayed name.
@@ -547,11 +561,13 @@ def run():
     def dinner(date):
         code='require "includes/db.php"; $conn->set_charset("utf8mb4"); require "includes/home_dashboard.php"; echo json_encode(home_dashboard_dinner($conn,101,new DateTimeImmutable($argv[1],new DateTimeZone("Europe/Rome"))));'
         return json.loads(subprocess.check_output([os.environ.get("PHP_BIN","php"),"-r",code,date],cwd=app,text=True))
+    code='require "includes/home_dashboard.php"; echo home_dashboard_short_date("2027-01-05");'
+    assert subprocess.check_output([os.environ.get("PHP_BIN","php"),"-r",code],cwd=app,text=True)=="05/01"
     assert dinner("2030-01-07")["source"]=="master"
-    assert dinner("2030-01-12")=={"text":"","source":"none"}
+    assert dinner("2030-01-12")=={"text":"","source":"none","note":""}
     assert sql("SELECT * FROM menu_cene_settimanale ORDER BY id")==snapshot
-    saved_id=int(sql("INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,piatto) VALUES(101,'2030-01-07','Lunedì','Home cena salvata'); SELECT LAST_INSERT_ID()"))
-    assert dinner("2030-01-07")=={"text":"Home cena salvata","source":"saved"}
+    saved_id=int(sql("INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,piatto,note) VALUES(101,'2030-01-07','Lunedì','Home cena salvata','Home nota giornata'); SELECT LAST_INSERT_ID()"))
+    assert dinner("2030-01-07")=={"text":"Home cena salvata","source":"saved","note":"Home nota giornata"}
     sql(f"DELETE FROM menu_cene_settimanale WHERE id={saved_id}")
     sql(f"DELETE FROM eventi_eventi2famiglie WHERE id_evento IN ({event_a},{event_span},{event_b},{event_future}); DELETE FROM eventi WHERE id IN ({event_a},{event_span},{event_b},{event_future}); DELETE FROM turni_calendario WHERE id={shift}; DELETE FROM turni_tipi WHERE id={shift_type}; DELETE FROM lista_spesa WHERE nome IN ('Home prodotto acquistato','Home prodotto mancante','Home prodotto B')")
     assert sql("SELECT * FROM lista_spesa")==groceries

@@ -1,6 +1,7 @@
 <?php
 // Home: sole letture, sempre circoscritte alla famiglia della sessione.
 require_once __DIR__ . '/menu_cene_master.php';
+require_once __DIR__ . '/menu_cene_settimanale.php';
 require_once __DIR__ . '/../api/v1/menu_cene_edit_helper.php';
 
 function home_dashboard_time(?string $value): ?string
@@ -16,6 +17,12 @@ function home_dashboard_day_label(DateTimeImmutable $day): string
     $days = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica'];
     $months = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
     return $days[(int)$day->format('N') - 1] . ' ' . $day->format('j') . ' ' . $months[(int)$day->format('n') - 1];
+}
+
+function home_dashboard_short_date(string $value): string
+{
+    $date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+    return $date && $date->format('Y-m-d') === $value ? $date->format('d/m') : '';
 }
 
 /** Gli eventi pluriennali/plurigiornalieri compaiono anche nelle giornate intermedie. */
@@ -78,23 +85,24 @@ function home_dashboard_sort(array $items): array
 /** Controlla prima il menù salvato, poi il master. Non materializza la settimana. */
 function home_dashboard_dinner(mysqli $db, int $family, DateTimeImmutable $day): array
 {
-    $result = ['text' => '', 'source' => 'none'];
+    $result = ['text' => '', 'source' => 'none', 'note' => ''];
     if ($family <= 0 || (int)$day->format('N') > 5) return $result;
     $monday = menu_cene_week_start($day);
     $week = $monday->format('Y-m-d');
     $weekday = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'][(int)$day->format('N') - 1];
-    $stmt = $db->prepare('SELECT giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id DESC');
+    $noteColumn = menu_week_has_notes($db) ? 'note' : 'NULL AS note';
+    $stmt = $db->prepare("SELECT giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id DESC");
     $stmt->bind_param('is', $family, $week);
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
     foreach ($rows as $row) {
         if (gf_menu_normalize_day((string)$row['giorno']) === $weekday) {
-            return ['text' => trim((string)$row['piatto']), 'source' => 'saved'];
+            return ['text' => trim((string)$row['piatto']), 'source' => 'saved', 'note' => trim((string)$row['note'])];
         }
     }
     $plan = menu_cene_plan($monday, menu_cene_effective_config($db, $family));
-    return ['text' => trim(menu_cene_format_dish($plan['giorni'][$weekday] ?? [])), 'source' => 'master'];
+    return ['text' => trim(menu_cene_format_dish($plan['giorni'][$weekday] ?? [])), 'source' => 'master', 'note' => ''];
 }
 
 function home_dashboard_pending_shopping(mysqli $db, int $family): int

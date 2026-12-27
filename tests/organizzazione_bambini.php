@@ -81,8 +81,8 @@ echo "Test database bambini OK\n";
 
 // Supplementary migration and persistence in the real MySQL test database.
 $db->query("ALTER TABLE turni_calendario ADD id_tipo INT, ADD ora_inizio TIME, ADD ora_fine TIME");
-$db->query("CREATE TABLE turni_tipi (id INT PRIMARY KEY,descrizione VARCHAR(80),attivo INT,ora_inizio TIME,ora_fine TIME)");
-$db->query("INSERT INTO turni_tipi VALUES (1,'Mattino',1,'07:00:00','14:12:00'),(2,'Riposo',1,NULL,NULL)");
+$db->query("CREATE TABLE turni_tipi (id INT PRIMARY KEY,descrizione VARCHAR(80),attivo INT,ora_inizio TIME,ora_fine TIME,colore_bg VARCHAR(7),colore_testo VARCHAR(7))");
+$db->query("INSERT INTO turni_tipi VALUES (1,'Mattino',1,'07:00:00','14:12:00','#123456','#ffffff'),(2,'Riposo',1,NULL,NULL,'#ffffff','#123456')");
 $db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20261228_bambini_disponibilita.sql'));while($db->more_results())$db->next_result();
 $rulePayload=$base+['azione'=>'crea_regola','id_responsabile'=>11,'modalita'=>'fissa','valida_dal'=>'2027-07-12','giorni_settimana'=>[6,7]];
 $pre=gf_b_preview($db,1,$rulePayload);check(!gf_b_state($db,1,$base['dal'],$base['al'])['regole'],'Anteprima regola non scrive');
@@ -96,4 +96,9 @@ throws(fn()=>gf_b_preview($db,1,$base+['azione'=>'crea_regola','id_responsabile'
 $save($base+['azione'=>'elimina_eccezione','id'=>(int)$state['eccezioni'][0]['id']]);
 check(!gf_b_state($db,1,$base['dal'],$base['al'])['eccezioni'],'Eliminazione eccezione');
 check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===55,'Assegnazioni esistenti conservate');
+$db->query("CREATE TABLE eventi (id INT PRIMARY KEY,titolo VARCHAR(80),data_evento DATE,ora_evento TIME,data_fine DATE,ora_fine TIME)");
+$db->query("CREATE TABLE eventi_eventi2famiglie (id_evento INT,id_famiglia INT)");
+$db->query("INSERT INTO turni_calendario (id,data,id_famiglia,id_tipo,ora_inizio,ora_fine) VALUES (10,'2027-07-12',1,1,'00:00:00','00:00:00')");
+$calendar=gf_b_calendar($db,1,'2027-07-12','2027-07-12');
+check(count($calendar['turni'])===1&&$calendar['turni'][0]['colore_bg']==='#123456'&&$calendar['turni'][0]['colore_testo']==='#ffffff','Colori turno come calendario');
 echo "Test disponibilità automatica OK\n";

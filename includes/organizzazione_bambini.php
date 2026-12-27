@@ -51,7 +51,7 @@ function gf_b_state(mysqli $db,int $f,string $from,string $to): array {
 function gf_b_calendar(mysqli $db,int $f,string $from,string $to): array {
     gf_b_days($from,$to);
     return [
-      'turni'=>gf_b_rows($db,"SELECT t.id,t.data,tp.descrizione,COALESCE(NULLIF(t.ora_inizio,'00:00:00'),tp.ora_inizio) ora_inizio,COALESCE(NULLIF(t.ora_fine,'00:00:00'),tp.ora_fine) ora_fine FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo WHERE t.id_famiglia=? AND t.data BETWEEN ? AND ? ORDER BY t.data,t.id",'iss',$f,$from,$to),
+      'turni'=>gf_b_rows($db,"SELECT t.id,t.data,tp.descrizione,tp.colore_bg,tp.colore_testo,COALESCE(NULLIF(t.ora_inizio,'00:00:00'),tp.ora_inizio) ora_inizio,COALESCE(NULLIF(t.ora_fine,'00:00:00'),tp.ora_fine) ora_fine FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo WHERE t.id_famiglia=? AND t.data BETWEEN ? AND ? ORDER BY t.data,t.id",'iss',$f,$from,$to),
       'eventi'=>gf_b_rows($db,'SELECT e.id,e.titolo,e.data_evento,e.ora_evento,e.data_fine,e.ora_fine FROM eventi e WHERE e.data_evento<=? AND COALESCE(e.data_fine,e.data_evento)>=? AND EXISTS (SELECT 1 FROM eventi_eventi2famiglie ff WHERE ff.id_evento=e.id AND ff.id_famiglia=?) ORDER BY e.data_evento,e.id','ssi',$to,$from,$f)];
 }
 function gf_b_coverage(array $state,string $from,string $to): array {
