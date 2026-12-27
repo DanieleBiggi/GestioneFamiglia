@@ -12,20 +12,50 @@ include 'includes/header.php';
 $today=new DateTimeImmutable('today',new DateTimeZone('Europe/Rome'));
 $week=$today->modify('monday this week');
 ?>
-<style>#bambiniApp [hidden]{display:none!important}</style>
+<style>
+#bambiniApp [hidden]{display:none!important}
+#bambiniApp .b-toolbar{display:flex;align-items:center;gap:.35rem;flex-wrap:wrap}
+#bambiniApp .b-range{flex:1;min-width:0;text-align:center;font-size:.85rem;font-weight:600}
+#bambiniApp .b-panel{border:1px solid var(--bs-border-color-translucent);border-radius:.5rem;padding:.4rem .65rem}
+#bambiniApp .b-panel>summary{cursor:pointer;font-size:.88rem;font-weight:600}
+#bambiniApp .b-date-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+#bambiniApp input[type=date]{min-width:0;width:100%}
+#bambiniApp .b-icon{width:2.1rem;min-height:2.1rem;padding:.25rem;flex-shrink:0}
+#bambiniApp .b-coverage{max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere;font-weight:600}
+#bambiniApp .b-day{overflow-wrap:anywhere}
+#bambiniApp .b-detail{color:var(--text-color);background:var(--bg-color);border:1px solid var(--bs-border-color);border-radius:.75rem;width:min(34rem,calc(100% - 1.5rem));max-height:85vh;overflow:auto;padding:1rem}
+#bambiniApp .b-detail::backdrop{background:rgba(0,0,0,.55)}
+#bambiniApp .b-detail:focus{outline:none}
+#bambiniApp .b-warning{color:var(--text-color);border-left:3px solid #d59a00;padding-left:.5rem}
+</style>
 <div class="container-fluid pb-4" id="bambiniApp" data-csrf="<?= htmlspecialchars($_SESSION['bambini_csrf'],ENT_QUOTES) ?>" data-manage="<?= $manage?'1':'0' ?>">
-  <nav class="d-flex gap-2 my-3"><a class="btn btn-outline-light" href="turni.php">Turni</a><span class="btn btn-light" aria-current="page">Bambini</span></nav>
-  <h4>Organizzazione bambini</h4>
-  <div class="d-flex flex-wrap gap-2 align-items-end mb-3">
-    <div><label for="bFrom">Dal</label><input class="form-control" type="date" id="bFrom" value="<?= $week->format('Y-m-d') ?>"></div>
-    <div><label for="bTo">Al</label><input class="form-control" type="date" id="bTo" value="<?= $week->modify('+6 days')->format('Y-m-d') ?>"></div>
-    <button class="btn btn-outline-light" id="bLoad">Mostra</button><button class="btn btn-outline-light" id="bNext">Settimana successiva</button>
-    <button class="btn btn-outline-light" id="bCopy">Copia riepilogo</button>
+  <header class="d-flex justify-content-between align-items-center gap-2 my-2">
+    <h4 class="h5 mb-0">Organizzazione bambini</h4>
+    <a class="btn btn-sm btn-outline-light" href="turni.php">Turni</a>
+  </header>
+  <div class="b-toolbar mb-1">
+    <button class="btn btn-sm btn-outline-light b-icon" id="bPrev" type="button" aria-label="Settimana precedente" title="Settimana precedente"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
+    <span class="b-range" id="bRange"></span>
+    <button class="btn btn-sm btn-outline-light b-icon" id="bNext" type="button" aria-label="Settimana successiva" title="Settimana successiva"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>
   </div>
-  <div id="bStatus" role="status" class="mb-2"></div>
+  <details class="b-panel mb-1" id="bFilters">
+    <summary><i class="bi bi-sliders me-1" aria-hidden="true"></i>Filtri e riepilogo</summary>
+    <div class="b-date-fields mt-2">
+      <div><label class="small" for="bFrom">Dal</label><input class="form-control form-control-sm" type="date" id="bFrom" value="<?= $week->format('Y-m-d') ?>"></div>
+      <div><label class="small" for="bTo">Al</label><input class="form-control form-control-sm" type="date" id="bTo" value="<?= $week->modify('+6 days')->format('Y-m-d') ?>"></div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 mt-2">
+      <button class="btn btn-sm btn-outline-light" id="bLoad" type="button">Mostra</button>
+      <button class="btn btn-sm btn-outline-light" id="bCopy" type="button">Copia riepilogo</button>
+    </div>
+    <div id="bPeriods" class="mt-2"></div>
+  </details>
+  <div id="bStatus" role="status" class="small mb-2"></div>
   <?php if($manage): ?>
-  <details class="card bg-dark text-white p-3 mb-3">
-    <summary class="fw-semibold">Aggiungi alla pianificazione</summary>
+  <details class="b-panel mb-2" id="bManage">
+    <summary><i class="bi bi-gear me-1" aria-hidden="true"></i>Gestisci pianificazione</summary>
+  <details class="b-panel mt-2" id="bPlanPanel">
+    <summary><i class="bi bi-plus-lg me-1" aria-hidden="true"></i>Aggiungi</summary>
     <form id="bForm" class="mt-3">
       <label for="bAction">Operazione</label>
       <select class="form-select mb-2" id="bAction"><option value="assegna">Assegna responsabile</option><option value="crea_periodo">Chiusura scolastica / periodo da coprire</option><option value="crea_bambino">Configura nuovo bambino</option></select>
@@ -45,7 +75,7 @@ $week=$today->modify('monday this week');
       <button class="btn btn-primary mt-3" type="submit">Anteprima</button>
     </form>
   </details>
-  <details class="card bg-dark text-white p-3 mb-3" id="bAvailabilityPanel" hidden>
+  <details class="b-panel mt-2" id="bAvailabilityPanel" hidden>
     <summary class="fw-semibold">Disponibilità ordinaria ed eccezioni</summary>
     <div id="bRules" class="mt-2"></div>
     <form id="bRuleForm" class="mt-3 border-top pt-3">
@@ -68,9 +98,14 @@ $week=$today->modify('monday this week');
       <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">Anteprima</button><button type="button" id="bRuleReset" class="btn btn-outline-light">Nuova regola</button></div>
     </form>
   </details>
-  <div id="bPreview" class="card bg-dark text-white p-3 mb-3" hidden></div>
+  </details>
+  <div id="bPreview" class="card bg-dark text-white p-3 mb-2" hidden></div>
   <?php endif; ?>
   <div id="bDays"></div>
+  <dialog id="bCoverageDetail" class="b-detail" aria-labelledby="bDetailTitle">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-2"><h2 id="bDetailTitle" class="h6 mb-0"></h2><button type="button" id="bDetailClose" class="btn btn-sm btn-outline-light b-icon" aria-label="Chiudi dettaglio"><i class="bi bi-x-lg" aria-hidden="true"></i></button></div>
+    <div id="bDetailBody"></div>
+  </dialog>
 </div>
 <script src="js/organizzazione_bambini.js?v=<?= hash_file('sha256',__DIR__.'/js/organizzazione_bambini.js') ?>"></script>
 <?php include 'includes/footer.php'; ?>

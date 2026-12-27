@@ -31,3 +31,4 @@ jobs:
           GF_B_TEST_DB=bambini_test php tests/organizzazione_bambini.php
           php tests/mcp_tool_schema.php
           node --check js/organizzazione_bambini.js
+          node tests/organizzazione_bambini_ui.cjs

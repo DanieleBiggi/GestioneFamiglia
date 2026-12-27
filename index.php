@@ -270,6 +270,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
   .home-dashboard-title { font-size: 1rem; line-height: 1.25; }
   .home-dashboard-entry + .home-dashboard-entry { border-top: 1px solid var(--bs-border-color-translucent); }
   .home-dashboard-dinner { white-space: pre-line; }
+  .home-dashboard-card a.home-dashboard-link { color: inherit; text-decoration: underline; text-underline-offset: .15em; }
   @media (max-width: 340px) {
     .home-dashboard-grid { grid-template-columns: minmax(0,1fr); }
   }
@@ -303,17 +304,24 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
             <div class="border-top mt-2 pt-2">
               <h3 class="h6">Bambini</h3>
               <?php foreach($childcare['periodi'] as $period): ?><div class="small opacity-75"><?= htmlspecialchars($period,ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
-              <?php foreach($childcare['oggi'] as $a): ?>
-                <div class="small py-1"><?= htmlspecialchars($a['orario'].' · '.$a['nome'].' · '.$a['responsabile'],ENT_QUOTES,'UTF-8') ?><?= $a['stato']==='da_confermare'?' (da confermare)':($a['stato']==='automatico'?' (ordinaria)':'') ?></div>
-              <?php endforeach; ?>
+              <?php
+                $careConfirmed = array_values(array_unique(array_column(array_filter($childcare['oggi'], static fn($a) => $a['stato'] !== 'da_confermare'), 'responsabile')));
+                $carePending = (bool)array_filter($childcare['oggi'], static fn($a) => $a['stato'] === 'da_confermare');
+                $careGapToday = $childcare['prossima'] && $childcare['prossima']['giorno'] === $today->format('Y-m-d');
+                $careCovered = $childcare['periodi'] && !$careGapToday && !$carePending && !$childcare['avvisi'] && $careConfirmed;
+              ?>
+              <?php if ($careConfirmed): ?>
+                <div class="small py-1"><span class="<?= $careCovered ? 'badge text-bg-success text-wrap' : '' ?>"><?= htmlspecialchars(implode(', ', $careConfirmed), ENT_QUOTES, 'UTF-8') ?></span></div>
+              <?php endif; ?>
+              <?php if ($carePending): ?><div class="small">Assegnazione da confermare</div><?php endif; ?>
               <?php foreach($childcare['avvisi'] as $avviso): ?><div class="small text-warning">Assegnazione da verificare: <?= htmlspecialchars($avviso['inizio'].'–'.$avviso['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php if($childcare['prossima']): $gap=$childcare['prossima']; ?>
                 <div class="small text-warning"><?= $gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:' ?> <?= htmlspecialchars($gap['giorno'].' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
               <?php endif; ?>
-              <a class="small link-light" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
+              <a class="small home-dashboard-link" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
             </div>
           <?php endif; ?>
-          <a class="small mt-auto pt-2 link-light" href="<?= $calendarHref ?>">Apri calendario <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+          <a class="small mt-auto pt-2 home-dashboard-link" href="<?= $calendarHref ?>">Apri calendario <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div>
       </section>
     <?php endif; ?>
@@ -330,7 +338,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
           <?php else: ?>
             <p class="small mb-2">Nessuna cena programmata per oggi.</p>
           <?php endif; ?>
-          <a class="small mt-auto pt-2 link-light" href="menu_cene.php" data-week-start="<?= $menuWeek ?>" onclick="window.GestioneMenuWeek?.set(this.dataset.weekStart)">Apri menù <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+          <a class="small mt-auto pt-2 home-dashboard-link" href="menu_cene.php" data-week-start="<?= $menuWeek ?>" onclick="window.GestioneMenuWeek?.set(this.dataset.weekStart)">Apri menù <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div>
       </section>
     <?php endif; ?>
