@@ -148,52 +148,54 @@ try {
     // Insert DB eventi without calendar id into Google Calendar
     foreach ($eventiDb as $e) {
         if (empty($e['google_calendar_eventid'])) {
+            $payload = null;
             try {
-            $date        = $e['data_evento'];
-            $evtStartTime = $normTime($e['ora_evento'] ?? null);
-            $evtEndTime   = $normTime($e['ora_fine']   ?? null);
-            $endDate      = $e['data_fine'] ?: $date;
+                $date        = $e['data_evento'];
+                $evtStartTime = $normTime($e['ora_evento'] ?? null);
+                $evtEndTime   = $normTime($e['ora_fine']   ?? null);
+                $endDate      = $e['data_fine'] ?: $date;
     
-            if ($evtStartTime) {
-                $start = $date . 'T' . $evtStartTime;
+                if ($evtStartTime) {
+                    $start = $date . 'T' . $evtStartTime;
     
-                if ($evtEndTime) {
-                    $end     = $endDate . 'T' . $evtEndTime;
-                    $evStart = ['dateTime' => $start, 'timeZone' => $timeZone];
-                    $evEnd   = ['dateTime' => $end,   'timeZone' => $timeZone];
-                } elseif ($e['data_fine'] && $endDate !== $date) {
-                    // multi-day event without end time -> all-day
+                    if ($evtEndTime) {
+                        $end     = $endDate . 'T' . $evtEndTime;
+                        $evStart = ['dateTime' => $start, 'timeZone' => $timeZone];
+                        $evEnd   = ['dateTime' => $end,   'timeZone' => $timeZone];
+                    } elseif ($e['data_fine'] && $endDate !== $date) {
+                        // multi-day event without end time -> all-day
+                        $evStart = ['date' => $date];
+                        $evEnd   = ['date' => $endAllDay($endDate)];
+                    } else {
+                        $end     = date('Y-m-d\TH:i:s', strtotime($start . ' +1 hour'));
+                        $evStart = ['dateTime' => $start, 'timeZone' => $timeZone];
+                        $evEnd   = ['dateTime' => $end,   'timeZone' => $timeZone];
+                    }
+                } else {
                     $evStart = ['date' => $date];
                     $evEnd   = ['date' => $endAllDay($endDate)];
-                } else {
-                    $end     = date('Y-m-d\TH:i:s', strtotime($start . ' +1 hour'));
-                    $evStart = ['dateTime' => $start, 'timeZone' => $timeZone];
-                    $evEnd   = ['dateTime' => $end,   'timeZone' => $timeZone];
                 }
-            } else {
-                $evStart = ['date' => $date];
-                $evEnd   = ['date' => $endAllDay($endDate)];
-            }
     
-            $eventData = [
-                'summary' => $e['titolo'],
-                'start'   => $evStart,
-                'end'     => $evEnd,
-                'extendedProperties' => ['private' => ['source' => 'gestione-famiglia', 'type' => 'evento']]
-            ];
+                $eventData = [
+                    'summary' => $e['titolo'],
+                    'start'   => $evStart,
+                    'end'     => $evEnd,
+                    'extendedProperties' => ['private' => ['source' => 'gestione-famiglia', 'type' => 'evento']]
+                ];
 
-            $payload = json_encode($eventData, JSON_UNESCAPED_UNICODE);
+                $payload = json_encode($eventData, JSON_UNESCAPED_UNICODE);
 
-            $created = $service->events->insert($calendarIdEventi, new Google_Service_Calendar_Event($eventData));
-            $gcId = $created->getId();
-            $upd = $conn->prepare('UPDATE eventi SET google_calendar_eventid=? WHERE id=?');
-            $upd->bind_param('si', $gcId, $e['id']);
-            $upd->execute();
-            $upd->close();
-            $eventiByGcId[$gcId] = $e['id'];
-            log_sync($conn, null, (int)$e['id'], 'evento_db_to_google', 'success', '', $payload);
-        } catch (Exception $ex) {
-            log_sync($conn, null, (int)$e['id'], 'evento_db_to_google', 'error', $ex->getMessage(), $payload);
+                $created = $service->events->insert($calendarIdEventi, new Google_Service_Calendar_Event($eventData));
+                $gcId = $created->getId();
+                $upd = $conn->prepare('UPDATE eventi SET google_calendar_eventid=? WHERE id=?');
+                $upd->bind_param('si', $gcId, $e['id']);
+                $upd->execute();
+                $upd->close();
+                $eventiByGcId[$gcId] = $e['id'];
+                log_sync($conn, null, (int)$e['id'], 'evento_db_to_google', 'success', '', $payload);
+            } catch (Exception $ex) {
+                log_sync($conn, null, (int)$e['id'], 'evento_db_to_google', 'error', $ex->getMessage(), $payload);
+            }
         }
     }
 
