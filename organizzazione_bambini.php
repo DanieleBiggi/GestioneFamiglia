@@ -45,6 +45,29 @@ $week=$today->modify('monday this week');
       <button class="btn btn-primary mt-3" type="submit">Anteprima</button>
     </form>
   </details>
+  <details class="card bg-dark text-white p-3 mb-3" id="bAvailabilityPanel" hidden>
+    <summary class="fw-semibold">Disponibilità ordinaria ed eccezioni</summary>
+    <div id="bRules" class="mt-2"></div>
+    <form id="bRuleForm" class="mt-3 border-top pt-3">
+      <label for="bRuleKind">Tipo di disponibilità</label>
+      <select class="form-select mb-2" id="bRuleKind"><option value="fissa">Regola ricorrente</option><option value="fuori_turno">Disponibile fuori turno (una persona)</option><option value="eccezione">Eccezione / ferie / indisponibilità</option></select>
+      <label for="bRuleWho">Responsabile</label><select class="form-select mb-2" id="bRuleWho"></select>
+      <div id="bRuleDates" class="row g-2">
+        <div class="col-6"><label for="bRuleFrom" id="bRuleFromLabel">Valida dal</label><input id="bRuleFrom" type="date" class="form-control" required></div>
+        <div class="col-6" id="bRuleToGroup" hidden><label for="bRuleTo">Al</label><input id="bRuleTo" type="date" class="form-control"></div>
+      </div>
+      <div class="d-flex flex-wrap gap-2 my-2" id="bRulePresets"><button type="button" class="btn btn-outline-light btn-sm" data-range="00:00,24:00">Tutto il giorno</button><button type="button" class="btn btn-outline-light btn-sm" data-range="00:00,07:00">Notte</button></div>
+      <div class="row g-2"><div class="col-6"><label for="bRuleStart">Inizio</label><input id="bRuleStart" class="form-control" value="00:00" maxlength="5"></div><div class="col-6"><label for="bRuleEnd">Fine</label><input id="bRuleEnd" class="form-control" value="24:00" maxlength="5"></div></div>
+      <fieldset id="bRuleDaysGroup" class="mt-2"><legend class="fs-6">Giorni della settimana</legend><div class="d-flex flex-wrap gap-2" id="bRuleDays"></div></fieldset>
+      <div id="bShiftConfig" hidden class="mt-2">
+        <p class="small">Associa i tipi di turno a lavoro o riposo. Turni mancanti, non classificati o senza orari validi non implicano disponibilità.</p>
+        <div id="bShiftTypes"></div>
+        <div class="row g-2 mt-1"><div class="col-6"><label for="bBefore">Margine prima (min)</label><input type="number" min="0" max="180" id="bBefore" value="0" class="form-control"></div><div class="col-6"><label for="bAfter">Margine dopo (min)</label><input type="number" min="0" max="180" id="bAfter" value="0" class="form-control"></div></div>
+      </div>
+      <div id="bExceptionConfig" hidden class="mt-2"><label for="bAvailability">Disponibilità</label><select class="form-select" id="bAvailability"><option value="indisponibile">Indisponibile</option><option value="disponibile">Disponibile</option></select><label for="bRuleNote" class="mt-2">Note</label><input id="bRuleNote" class="form-control" maxlength="500"></div>
+      <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">Anteprima</button><button type="button" id="bRuleReset" class="btn btn-outline-light">Nuova regola</button></div>
+    </form>
+  </details>
   <div id="bPreview" class="card bg-dark text-white p-3 mb-3" hidden></div>
   <?php endif; ?>
   <div id="bDays"></div>

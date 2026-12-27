@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/bambini_disponibilita.php';
 // Modello locale: nessuna scrittura su turni, eventi o Google Calendar.
 function gf_b_date($v): string {
     if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)) throw new InvalidArgumentException('Data non valida');
@@ -45,7 +46,7 @@ function gf_b_state(mysqli $db,int $f,string $from,string $to): array {
     gf_b_days($from,$to);
     return gf_b_catalog($db,$f)+[
       'periodi'=>gf_b_rows($db,'SELECT id,id_bambino,titolo,dal,al,minuto_inizio,minuto_fine FROM bambini_periodi WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),
-      'assegnazioni'=>gf_b_rows($db,'SELECT id,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note FROM bambini_assegnazioni WHERE id_famiglia=? AND giorno BETWEEN ? AND ? ORDER BY giorno,minuto_inizio,id','iss',$f,$from,$to)];
+      'assegnazioni'=>gf_b_rows($db,'SELECT id,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note FROM bambini_assegnazioni WHERE id_famiglia=? AND giorno BETWEEN ? AND ? ORDER BY giorno,minuto_inizio,id','iss',$f,$from,$to)]+gf_b_availability_state($db,$f,$from,$to);
 }
 function gf_b_calendar(mysqli $db,int $f,string $from,string $to): array {
     gf_b_days($from,$to);
@@ -54,26 +55,7 @@ function gf_b_calendar(mysqli $db,int $f,string $from,string $to): array {
       'eventi'=>gf_b_rows($db,'SELECT e.id,e.titolo,e.data_evento,e.ora_evento,e.data_fine,e.ora_fine FROM eventi e WHERE e.data_evento<=? AND COALESCE(e.data_fine,e.data_evento)>=? AND EXISTS (SELECT 1 FROM eventi_eventi2famiglie ff WHERE ff.id_evento=e.id AND ff.id_famiglia=?) ORDER BY e.data_evento,e.id','ssi',$to,$from,$f)];
 }
 function gf_b_coverage(array $state,string $from,string $to): array {
-    $out=[]; $map=[];
-    $active=array_map('intval',array_column($state['responsabili'],'id'));
-    foreach($state['assegnazioni'] as $a) if($a['stato']==='confermato' && in_array((int)$a['id_responsabile'],$active,true)) $map[$a['giorno']][(int)$a['id_bambino']][]=$a;
-    foreach(gf_b_days($from,$to) as $day) {
-        $required=[];
-        foreach($state['periodi'] as $p) if($p['dal']<=$day&&$p['al']>=$day) $required[(int)$p['id_bambino']][]= [(int)$p['minuto_inizio'],(int)$p['minuto_fine']];
-        foreach($required as $child=>$ranges) {
-            usort($ranges,fn($a,$b)=>$a[0]<=>$b[0]);$merged=[];
-            foreach($ranges as [$s,$e]) { $last=count($merged)-1; if($last>=0&&$s<=$merged[$last][1]) $merged[$last][1]=max($e,$merged[$last][1]); else $merged[]=[$s,$e]; }
-            $rows=$map[$day][$child]??[];usort($rows,fn($a,$b)=>(int)$a['minuto_inizio']<=>(int)$b['minuto_inizio']);
-            foreach($merged as [$s,$e]) {
-                $cursor=$s;
-                foreach($rows as $a){$l=(int)$a['minuto_inizio'];$r=(int)$a['minuto_fine'];if($r<=$cursor||$l>=$e)continue;
-                    if($l>$cursor)$out[]=['giorno'=>$day,'id_bambino'=>$child,'inizio'=>gf_b_time($cursor),'fine'=>gf_b_time(min($l,$e))];
-                    $cursor=max($cursor,$r);if($cursor>=$e)break;
-                }
-                if($cursor<$e)$out[]=['giorno'=>$day,'id_bambino'=>$child,'inizio'=>gf_b_time($cursor),'fine'=>gf_b_time($e)];
-            }
-        }
-    }return $out;
+    return gf_b_resolved($state,$from,$to)['fasce_non_confermate'];
 }
 function gf_b_children(array $state,array $p): array {
     $known=array_map('intval',array_column($state['bambini'],'id'));
@@ -85,6 +67,7 @@ function gf_b_children(array $state,array $p): array {
 }
 function gf_b_normalize(array $p,array $state): array {
     $action=$p['azione']??null; $ops=[];
+    $rules=gf_b_availability_normalize($p,$state);if($rules!==null)return $rules;
     if($action==='crea_bambino'){
         $name=gf_b_text($p['nome']??null,80,true);
         foreach($state['bambini'] as $b)if(isset($b['nome'])&&mb_strtolower($b['nome'],'UTF-8')===mb_strtolower($name,'UTF-8'))throw new InvalidArgumentException('Bambino già configurato');
@@ -145,8 +128,16 @@ function gf_b_preview(mysqli $db,int $f,array $p): array {
     $normalized=gf_b_normalize($p,$state);
     $result=isset($normalized['operazioni'])?$normalized:['operazioni'=>$normalized,'conflitti'=>[],'gia_presenti'=>0];
     $hash=hash('sha256',json_encode([$f,$from,$to,$state,$result],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
-    $removed=[];foreach($result['operazioni'] as $op)if(in_array($op['tipo'],['assegnazioni','periodi'],true))foreach($state[$op['tipo']] as $r)if((int)$r['id']===$op['id'])$removed[]=$r;
-    return $result+['expected_hash'=>$hash,'rimozioni'=>$removed,'salvabile'=>!$result['conflitti']];
+    $removed=[];foreach($result['operazioni'] as $op)if(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni'],true))foreach($state[$op['tipo']] as $r)if((int)$r['id']===$op['id'])$removed[]=$r;
+    // Simulate availability/assignment effects without persisting anything.
+    $after=$state;
+    $mapping=['regola'=>'regole','eccezione'=>'eccezioni','assegnazione'=>'assegnazioni','periodo'=>'periodi'];
+    foreach($result['operazioni'] as $op){
+        if(isset($mapping[$op['tipo']]))$after[$mapping[$op['tipo']]][]=$op+['id'=>null];
+        elseif(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni'],true))$after[$op['tipo']]=array_values(array_filter($after[$op['tipo']],fn($r)=>(int)$r['id']!==$op['id']));
+    }
+    $resolved=gf_b_resolved($after,$from,$to);
+    return $result+['expected_hash'=>$hash,'rimozioni'=>$removed,'salvabile'=>!$result['conflitti'],'avvisi_assegnazioni'=>$resolved['avvisi_assegnazioni'],'fasce_non_confermate_dopo'=>count($resolved['fasce_non_confermate'])];
 }
 function gf_b_apply(mysqli $db,int $f,array $p,?callable $claim=null): array {
     // Unico lock per famiglia per serializzare tutte le scritture web e REST, anche su intervalli sovrapposti.
@@ -164,6 +155,10 @@ function gf_b_apply(mysqli $db,int $f,array $p,?callable $claim=null): array {
         case 'periodo': gf_b_exec($db,'INSERT INTO bambini_periodi (id_famiglia,id_bambino,titolo,dal,al,minuto_inizio,minuto_fine) VALUES (?,?,?,?,?,?,?)','iisssii',$f,$op['id_bambino'],$op['titolo'],$op['dal'],$op['al'],$op['minuto_inizio'],$op['minuto_fine']);break;
         case 'assegnazione': gf_b_exec($db,'INSERT INTO bambini_assegnazioni (id_famiglia,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note) VALUES (?,?,?,?,?,?,?,?)','iiisiiss',$f,$op['id_bambino'],$op['id_responsabile'],$op['giorno'],$op['minuto_inizio'],$op['minuto_fine'],$op['stato'],$op['note']);break;
         case 'assegnazioni': gf_b_exec($db,'DELETE FROM bambini_assegnazioni WHERE id_famiglia=? AND id=?','ii',$f,$op['id']);break;
+        case 'regola': gf_b_exec($db,'INSERT INTO bambini_regole (id_famiglia,id_responsabile,modalita,valida_dal,giorni_mask,minuto_inizio,minuto_fine,tipi_lavoro,tipi_riposo,margine_prima,margine_dopo) VALUES (?,?,?,?,?,?,?,?,?,?,?)','iissiiissii',$f,$op['id_responsabile'],$op['modalita'],$op['valida_dal'],$op['giorni_mask'],$op['minuto_inizio'],$op['minuto_fine'],$op['tipi_lavoro'],$op['tipi_riposo'],$op['margine_prima'],$op['margine_dopo']);break;
+        case 'eccezione': gf_b_exec($db,'INSERT INTO bambini_eccezioni (id_famiglia,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note) VALUES (?,?,?,?,?,?,?,?)','iissiiss',$f,$op['id_responsabile'],$op['dal'],$op['al'],$op['minuto_inizio'],$op['minuto_fine'],$op['disponibilita'],$op['note']);break;
+        case 'regole': gf_b_exec($db,'DELETE FROM bambini_regole WHERE id_famiglia=? AND id=?','ii',$f,$op['id']);break;
+        case 'eccezioni': gf_b_exec($db,'DELETE FROM bambini_eccezioni WHERE id_famiglia=? AND id=?','ii',$f,$op['id']);break;
         case 'periodi': gf_b_exec($db,'DELETE FROM bambini_periodi WHERE id_famiglia=? AND id=?','ii',$f,$op['id']);break;
         }
       }

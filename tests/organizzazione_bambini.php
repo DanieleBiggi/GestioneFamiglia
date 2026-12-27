@@ -23,6 +23,27 @@ $r=gf_b_normalize($p,$state);check($r['gia_presenti']===1&&!$r['operazioni'],'Du
 $r=gf_b_normalize(array_replace($p,['inizio'=>'17:59']),$state);check(count($r['conflitti'])===2,'Conflitti');
 $inactive=$state; $inactive['responsabili']=[['id'=>11]]; check(count(gf_b_coverage($inactive,'2027-07-12','2027-07-12'))===1,'Responsabile non più disponibile richiede verifica');
 $state['assegnazioni'][1]['stato']='da_confermare';check(count(gf_b_coverage($state,'2027-07-12','2027-07-12'))===1,'Provvisorio non copre');
+// Automatic availability: 28 December 2026 (Monday), actual 07:00–14:12 shift.
+$day='2026-12-28';
+$rule=function(int $id,string $mode,int $mask,int $start,int $end):array{return ['id'=>$id,'id_responsabile'=>$id,'modalita'=>$mode,'valida_dal'=>'2026-12-01','giorni_mask'=>$mask,'minuto_inizio'=>$start,'minuto_fine'=>$end,'tipi_lavoro'=>'1','tipi_riposo'=>'2','margine_prima'=>0,'margine_dopo'=>0];};
+$scenario=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[['id'=>11],['id'=>12],['id'=>13]],'regole'=>[$rule(11,'fissa',127,0,420),$rule(11,'fissa',96,0,1440),$rule(12,'fuori_turno',127,0,1440)],'eccezioni'=>[],
+ 'turni_disponibilita'=>[['data'=>$day,'id_tipo'=>1,'ora_inizio'=>'07:00:00','ora_fine'=>'14:12:00']],
+ 'periodi'=>[['id_bambino'=>1,'dal'=>$day,'al'=>$day,'minuto_inizio'=>0,'minuto_fine'=>1440]],
+ 'assegnazioni'=>[['id'=>1,'giorno'=>$day,'id_bambino'=>1,'id_responsabile'=>13,'minuto_inizio'=>420,'minuto_fine'=>840,'stato'=>'confermato','note'=>'']]];
+$r=gf_b_resolved($scenario,$day,$day);
+check(count($r['fasce_non_confermate'])===1&&$r['fasce_non_confermate'][0]['inizio']==='14:00'&&$r['fasce_non_confermate'][0]['fine']==='14:12','Solo 12 minuti scoperti');
+check(count($r['coperture_automatiche'])===2,'Notte e pomeriggio automatici');
+$scenario['regole'][2]['margine_dopo']=30;$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['fine']==='14:42','Margine rientro');
+$scenario['turni_disponibilita']=[];$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['motivo']==='disponibilita_non_verificata','Turno assente non è riposo');
+$scenario['turni_disponibilita']=[['data'=>$day,'id_tipo'=>2]];check(!gf_b_resolved($scenario,$day,$day)['fasce_non_confermate'],'Riposo esplicito');
+$weekend='2027-01-16';$scenario['periodi'][0]['dal']=$scenario['periodi'][0]['al']=$weekend;$scenario['assegnazioni']=[];$scenario['turni_disponibilita']=[];
+check(!gf_b_resolved($scenario,$weekend,$weekend)['fasce_non_confermate'],'Sabato ordinario');
+$scenario['eccezioni']=[['id_responsabile'=>11,'dal'=>$weekend,'al'=>'2027-01-17','minuto_inizio'=>0,'minuto_fine'=>1440,'disponibilita'=>'indisponibile']];
+$r=gf_b_resolved($scenario,$weekend,$weekend);check(count($r['fasce_non_confermate'])===1&&!$r['coperture_automatiche'],'Weekend sci escluso');
+$scenario['turni_disponibilita']=[['data'=>$weekend,'id_tipo'=>2],['data'=>'2027-01-15','id_tipo'=>1,'ora_inizio'=>'22:00:00','ora_fine'=>'07:00:00']];
+$r=gf_b_resolved($scenario,$weekend,$weekend);check($r['fasce_non_confermate'][0]['fine']==='07:30','Notturno giorno precedente e rientro');
+$scenario['assegnazioni']=[['id'=>22,'giorno'=>$weekend,'id_bambino'=>1,'id_responsabile'=>11,'minuto_inizio'=>0,'minuto_fine'=>1440,'stato'=>'confermato']];
+$r=gf_b_resolved($scenario,$weekend,$weekend);check(count($r['avvisi_assegnazioni'])===1&&!$r['coperture_automatiche'],'Assegnazione incompatibile conservata e segnalata');
 echo "Test modello bambini OK\n";
 
 if(!getenv('GF_B_TEST_DB'))exit;
@@ -57,3 +78,22 @@ throws(fn()=>gf_b_preview($db,1,$base+['azione'=>'assegna','id_responsabile'=>99
 $save($base+['azione'=>'elimina_assegnazioni','ids'=>[(int)$s['assegnazioni'][0]['id']]]);
 check(count(gf_b_coverage(gf_b_state($db,1,$base['dal'],$base['al']),$base['dal'],$base['al']))===1,'Rimozione esplicita');
 echo "Test database bambini OK\n";
+
+// Supplementary migration and persistence in the real MySQL test database.
+$db->query("ALTER TABLE turni_calendario ADD id_tipo INT, ADD ora_inizio TIME, ADD ora_fine TIME");
+$db->query("CREATE TABLE turni_tipi (id INT PRIMARY KEY,descrizione VARCHAR(80),attivo INT,ora_inizio TIME,ora_fine TIME)");
+$db->query("INSERT INTO turni_tipi VALUES (1,'Mattino',1,'07:00:00','14:12:00'),(2,'Riposo',1,NULL,NULL)");
+$db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20261228_bambini_disponibilita.sql'));while($db->more_results())$db->next_result();
+$rulePayload=$base+['azione'=>'crea_regola','id_responsabile'=>11,'modalita'=>'fissa','valida_dal'=>'2027-07-12','giorni_settimana'=>[6,7]];
+$pre=gf_b_preview($db,1,$rulePayload);check(!gf_b_state($db,1,$base['dal'],$base['al'])['regole'],'Anteprima regola non scrive');
+$save($rulePayload);
+$save($base+['azione'=>'crea_regola','id_responsabile'=>12,'modalita'=>'fuori_turno','valida_dal'=>'2027-07-12','tipi_lavoro'=>[1],'tipi_riposo'=>[2],'margine_dopo'=>30]);
+$save($base+['azione'=>'crea_eccezione','id_responsabile'=>11,'disponibilita'=>'indisponibile','note'=>'sci']);
+$state=gf_b_state($db,1,$base['dal'],$base['al']);check(count($state['regole'])===2&&count($state['eccezioni'])===1,'Persistenza regole ed eccezioni');
+check(!gf_b_state($db,2,$base['dal'],$base['al'])['regole'],'Regole isolate');
+throws(fn()=>gf_b_preview($db,2,$base+['azione'=>'elimina_regola','id'=>(int)$state['regole'][0]['id']]));
+throws(fn()=>gf_b_preview($db,1,$base+['azione'=>'crea_regola','id_responsabile'=>99,'modalita'=>'fissa','valida_dal'=>'2027-07-12']));
+$save($base+['azione'=>'elimina_eccezione','id'=>(int)$state['eccezioni'][0]['id']]);
+check(!gf_b_state($db,1,$base['dal'],$base['al'])['eccezioni'],'Eliminazione eccezione');
+check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===55,'Assegnazioni esistenti conservate');
+echo "Test disponibilità automatica OK\n";

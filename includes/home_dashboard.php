@@ -122,7 +122,13 @@ function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day)
             'orario'=>gf_b_time((int)$a['minuto_inizio']).'–'.gf_b_time((int)$a['minuto_fine']),'stato'=>$a['stato']];
     }
     foreach($state['periodi'] as $p)if($p['dal']<=$date&&$p['al']>=$date)$periods[]=$p['titolo'];
-    $gaps=gf_b_coverage($state,$date,$end);$next=$gaps[0]??null;
+    $resolved=gf_b_resolved($state,$date,$end);
+    foreach($resolved['coperture_automatiche'] as $a)if($a['giorno']===$date){
+        $today[]=['nome'=>$children[$a['id_bambino']]??'Bambino','responsabile'=>$adults[$a['id_responsabile']]??'Responsabile non più disponibile',
+            'orario'=>gf_b_time((int)$a['minuto_inizio']).'–'.gf_b_time((int)$a['minuto_fine']),'stato'=>'automatico'];
+    }
+    usort($today,fn($a,$b)=>strcmp($a['orario'],$b['orario']));
+    $gaps=$resolved['fasce_non_confermate'];$next=$gaps[0]??null;
     if($next)$next['nome']=$children[$next['id_bambino']]??'Bambino';
-    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next];
+    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>array_values(array_filter($resolved['avvisi_assegnazioni'],fn($a)=>$a['giorno']===$date))];
 }

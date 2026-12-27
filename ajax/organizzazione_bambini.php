@@ -13,7 +13,7 @@ try {
     if($_SERVER['REQUEST_METHOD']==='GET'){
         $from=gf_b_date($_GET['from']??null);$to=gf_b_date($_GET['to']??null);
         $state=gf_b_state($conn,$f,$from,$to);
-        b_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+['fasce_non_confermate'=>gf_b_coverage($state,$from,$to)]);
+        b_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+gf_b_resolved($state,$from,$to));
     }
     if($_SERVER['REQUEST_METHOD']!=='POST')b_reply(405,['success'=>false,'error'=>'Metodo non valido']);
     if(!has_permission($conn,'table:turni_calendario','update')||empty($_SESSION['bambini_csrf'])||!hash_equals($_SESSION['bambini_csrf'],$_SERVER['HTTP_X_GF_CSRF']??''))b_reply(403,['success'=>false,'error'=>'Accesso negato']);
