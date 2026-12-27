@@ -55,7 +55,8 @@ function gf_b_calendar(mysqli $db,int $f,string $from,string $to): array {
 }
 function gf_b_coverage(array $state,string $from,string $to): array {
     $out=[]; $map=[];
-    foreach($state['assegnazioni'] as $a) if($a['stato']==='confermato') $map[$a['giorno']][(int)$a['id_bambino']][]=$a;
+    $active=array_map('intval',array_column($state['responsabili'],'id'));
+    foreach($state['assegnazioni'] as $a) if($a['stato']==='confermato' && in_array((int)$a['id_responsabile'],$active,true)) $map[$a['giorno']][(int)$a['id_bambino']][]=$a;
     foreach(gf_b_days($from,$to) as $day) {
         $required=[];
         foreach($state['periodi'] as $p) if($p['dal']<=$day&&$p['al']>=$day) $required[(int)$p['id_bambino']][]= [(int)$p['minuto_inizio'],(int)$p['minuto_fine']];

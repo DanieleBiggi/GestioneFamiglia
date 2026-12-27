@@ -21,6 +21,7 @@ $r=gf_b_normalize($p,$state);check(count($r['operazioni'])===1&&!$r['conflitti']
 $state['assegnazioni'][]=array_replace($r['operazioni'][0],['id'=>2]);check(!gf_b_coverage($state,'2027-07-12','2027-07-12'),'Copertura completa');
 $r=gf_b_normalize($p,$state);check($r['gia_presenti']===1&&!$r['operazioni'],'Duplicato identico');
 $r=gf_b_normalize(array_replace($p,['inizio'=>'17:59']),$state);check(count($r['conflitti'])===2,'Conflitti');
+$inactive=$state; $inactive['responsabili']=[['id'=>11]]; check(count(gf_b_coverage($inactive,'2027-07-12','2027-07-12'))===1,'Responsabile non più disponibile richiede verifica');
 $state['assegnazioni'][1]['stato']='da_confermare';check(count(gf_b_coverage($state,'2027-07-12','2027-07-12'))===1,'Provvisorio non copre');
 echo "Test modello bambini OK\n";
 

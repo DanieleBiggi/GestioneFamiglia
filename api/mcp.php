@@ -32,7 +32,7 @@ function mcp_tool(string $name, string $title, string $description, array $schem
         'securitySchemes' => [['type'=>'oauth2','scopes'=>[$readOnly ? 'family:read' : 'family:write']]],
         'annotations' => [
             'readOnlyHint' => $readOnly,
-            'destructiveHint' => false,
+            'destructiveHint' => $name === 'modifica_organizzazione_bambini',
             'idempotentHint' => $readOnly,
             'openWorldHint' => false
         ]

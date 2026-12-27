@@ -12,6 +12,7 @@ include 'includes/header.php';
 $today=new DateTimeImmutable('today',new DateTimeZone('Europe/Rome'));
 $week=$today->modify('monday this week');
 ?>
+<style>#bambiniApp [hidden]{display:none!important}</style>
 <div class="container-fluid pb-4" id="bambiniApp" data-csrf="<?= htmlspecialchars($_SESSION['bambini_csrf'],ENT_QUOTES) ?>" data-manage="<?= $manage?'1':'0' ?>">
   <nav class="d-flex gap-2 my-3"><a class="btn btn-outline-light" href="turni.php">Turni</a><span class="btn btn-light" aria-current="page">Bambini</span></nav>
   <h4>Organizzazione bambini</h4>
