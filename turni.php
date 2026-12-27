@@ -7,29 +7,43 @@ include 'includes/header.php';
 require_once __DIR__ . '/includes/date_it.php';
 
 $idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
+require_once __DIR__.'/includes/turni_google_config.php';
+$googleMode=gf_turni_google_enabled((int)$idFamiglia);
+$googleStatus=$googleMode?gf_turni_google_status($conn,(int)$idFamiglia):null;
+$_SESSION['turni_google_csrf']=$_SESSION['turni_google_csrf']??bin2hex(random_bytes(32));
 $tipiRes = $conn->query("SELECT id, descrizione, colore_bg, colore_testo FROM turni_tipi WHERE attivo = 1 ORDER BY descrizione");
 $tipi = $tipiRes ? $tipiRes->fetch_all(MYSQLI_ASSOC) : [];
 $bambiniRes = $conn->query("SELECT u.id, COALESCE(NULLIF(u.soprannome,''), CONCAT(u.nome,' ',u.cognome)) AS nome FROM utenti u JOIN utenti2famiglie uf ON u.id = uf.id_utente WHERE disponibile_per_soso=1 AND uf.id_famiglia = $idFamiglia ORDER BY nome");
 $bambini = $bambiniRes ? $bambiniRes->fetch_all(MYSQLI_ASSOC) : [];
-$syncRes = $conn->query("SELECT DISTINCT DATE_FORMAT(data, '%Y-%m') AS ym FROM turni_calendario WHERE id_famiglia = $idFamiglia AND (data_ultima_sincronizzazione IS NULL OR aggiornato_il > data_ultima_sincronizzazione) ORDER BY ym");
 $canInsertEvento = has_permission($conn, 'table:eventi', 'insert');
 $eventTipiRes = $conn->query('SELECT id, tipo_evento FROM eventi_tipi_eventi ORDER BY tipo_evento');
 $eventTipi = $eventTipiRes ? $eventTipiRes->fetch_all(MYSQLI_ASSOC) : [];
 $famRes = $conn->query('SELECT id_famiglia, nome_famiglia FROM famiglie ORDER BY nome_famiglia');
 $famiglie = $famRes ? $famRes->fetch_all(MYSQLI_ASSOC) : [];
 $famigliaDefault = $idFamiglia;
-$unsyncedMonths = [];
-if ($syncRes) {
-    while ($row = $syncRes->fetch_assoc()) {
-        $timestamp = strtotime($row['ym'] . '-01');
-        $unsyncedMonths[] = ucfirst(gf_month_it($timestamp) . ' ' . date('Y', $timestamp));
-    }
-}
-$needSync = !empty($unsyncedMonths);
 $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
 ?>
 <style>
   #calendarContainer .col {height: 100px; min-width:0; overflow:hidden;}
+  #turniNav {flex-wrap:nowrap; gap:.3rem; align-items:center;}
+  #turniNav .btn {padding:.25rem .45rem; white-space:nowrap; flex-shrink:0;}
+  #turniSyncStatus {font-size:.70rem;line-height:1.15;white-space:nowrap;text-align:right;margin-left:auto;}
+  #turniSyncStatus.stale {color:#ffc107;}
+  #turniSyncNow {min-width:36px;min-height:36px;}
+  #turniSyncNow[aria-busy=true] i {display:inline-block;animation:turni-spin 1s linear infinite;}
+  @keyframes turni-spin {to{transform:rotate(360deg);}}
+  @media(prefers-reduced-motion:reduce){#turniSyncNow[aria-busy=true] i{animation:none;}}
+  #shifter.google-mode {min-height:0; height:var(--turni-height,auto);}
+  #shifter.google-mode #calendarContainer {display:flex;flex-direction:column;min-height:0;}
+  #shifter.google-mode #calendarContainer > .row:not(.week-row) {flex:0 0 auto;}
+  #shifter.google-mode #calendarContainer .week-row {flex:1 0 52px;min-height:52px;}
+  #shifter.google-mode #calendarContainer .week-row.multi-events {min-height:66px;}
+  #shifter.google-mode #calendarContainer .week-row .col {height:auto;min-height:0;}
+  #shifter.google-mode #calendarContainer .turno {min-height:13px;font-size:.72rem;}
+  #shifter.google-mode #calendarContainer .week-row {min-width:0;}
+  #shifter.google-mode #calendarContainer .turni-container {min-height:0;}
+  #shifter.google-mode #calendarContainer .week-row:has(.turno:nth-child(3)) {min-height:86px;}
+  @media(max-width:380px){#turniNav .btn{font-size:.78rem;padding:.25rem .35rem;} #turniSyncStatus{font-size:.65rem;}}
   #calendarContainer .day-cell {display:flex; flex-direction:column; padding:0;}
   #calendarContainer .date-label {position:absolute; top:0; left:0; z-index:2; font-size:.8rem; padding:2px;}
   #calendarContainer .turni-container {flex:1; display:flex; flex-direction:column; margin-top:20px;}
@@ -45,9 +59,14 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   #calendarContainer.hide-events .turno.event,
   #calendarContainer.hide-events .multi-event {display:none !important;}
 </style>
-<nav class="d-flex gap-2 my-2"><span class="btn btn-light" aria-current="page">Turni</span><a class="btn btn-outline-light" href="organizzazione_bambini.php">Bambini</a></nav>
-<div id="shifter" class="d-flex flex-column min-vh-100 p-0">
-  <div class="bg-dark text-white p-3 position-sticky top-0">
+<nav id="turniNav" class="d-flex my-2"><span class="btn btn-sm btn-light" aria-current="page">Turni</span><a class="btn btn-sm btn-outline-light" href="organizzazione_bambini.php">Bambini</a>
+<?php if($googleMode): ?>
+  <span id="turniSyncStatus" role="status" class="<?= $googleStatus['stale']?'stale':'' ?>" title="Ultima sincronizzazione riuscita"><span id="turniSyncLabel"><?= $googleStatus['stale']?'Da aggiornare':'Ultimo aggiorn.' ?></span><br><span id="turniSyncTime"><?= htmlspecialchars($googleStatus['label']) ?></span></span>
+  <?php if($canManageTurni): ?><button type="button" class="btn btn-sm btn-outline-light" id="turniSyncNow" aria-label="Sincronizza turni ora" title="Sincronizza turni ora"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button><?php endif; ?>
+<?php endif; ?>
+</nav>
+<div id="shifter" class="d-flex flex-column p-0 <?= $googleMode?'google-mode':'min-vh-100' ?>">
+  <div class="bg-dark text-white <?= $googleMode?'p-2':'p-3' ?> position-sticky top-0">
     <div class="d-flex justify-content-center align-items-center">
       <div class="d-flex align-items-center">
         <i class="bi bi-chevron-left me-2" id="prevMonth" role="button"></i>
@@ -57,17 +76,15 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
     </div>
   </div>
   <div class="flex-grow-1 overflow-auto" id="calendarContainer"></div>
-  <?php if ($needSync): ?>
-<div class="alert alert-warning text-center m-0">Alcuni turni non sono sincronizzati con Google Calendar. Mesi non sincronizzati: <?= htmlspecialchars(implode(', ', $unsyncedMonths)) ?>.</div>
-<?php endif; ?>
-  <div id="bottomBar" class="bg-dark text-white p-2 position-sticky bottom-0">
+  
+  <div id="bottomBar" class="bg-dark text-white p-2 position-sticky bottom-0 <?= $googleMode?'d-none':'' ?>">
     <div id="stateA" class="d-flex justify-content-around">
       <button class="btn btn-outline-light flex-fill mx-1" id="btnSingolo">SINGOLA</button>
       <button class="btn btn-outline-light flex-fill mx-1" id="btnMultipla">MULTIPLA</button>
       <?php if ($canManageTurni): ?>
       <button class="btn btn-outline-light flex-fill mx-1" id="btnImporta">IMPORTA</button>
       <?php endif; ?>
-      <button class="btn btn-outline-light flex-fill mx-1" id="btnGoogle">GOOGLE</button>
+      <button class="btn btn-outline-light flex-fill mx-1" id="btnGoogle">EVENTI GOOGLE</button>
     </div>
     <div id="stateB" class="d-none">
       <div class="d-flex align-items-center">
@@ -100,7 +117,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
           </div>
           <div class="mb-3">
             <label for="turnoTipo" class="form-label">Tipo</label>
-            <select class="form-select bg-dark text-white border-secondary" id="turnoTipo" name="id_tipo" required>
+            <select class="form-select bg-dark text-white border-secondary" id="turnoTipo" name="id_tipo" required <?= $googleMode?'disabled':'' ?>>
               <?php foreach ($tipi as $t): ?>
               <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['descrizione']) ?></option>
               <?php endforeach; ?>
@@ -108,11 +125,11 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
           </div>
           <div class="mb-3">
             <label for="turnoOraInizio" class="form-label">Ora inizio</label>
-            <input type="time" class="form-control bg-dark text-white border-secondary" id="turnoOraInizio" name="ora_inizio" required>
+            <input type="time" class="form-control bg-dark text-white border-secondary" id="turnoOraInizio" name="ora_inizio" required <?= $googleMode?'disabled':'' ?>>
           </div>
           <div class="mb-3">
             <label for="turnoOraFine" class="form-label">Ora fine</label>
-            <input type="time" class="form-control bg-dark text-white border-secondary" id="turnoOraFine" name="ora_fine" required>
+            <input type="time" class="form-control bg-dark text-white border-secondary" id="turnoOraFine" name="ora_fine" required <?= $googleMode?'disabled':'' ?>>
           </div>
           <div class="mb-3">
             <label class="form-label">Chi tiene i Bambini (campo storico del turno) <i class="bi bi-info-circle" title="Utente collegato a famiglia attuale in gestione e con flag Disponibile per bambini a si"></i></label>
@@ -225,6 +242,17 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
 </div>
 </div>
 <?php endif; ?>
+<?php if($googleMode && $canManageTurni): ?>
+<dialog id="turniGooglePreview" class="bg-dark text-white border rounded p-3" style="width:min(36rem,calc(100% - 1rem));max-height:85dvh">
+  <h5>Anteprima sincronizzazione</h5>
+  <p class="small" id="turniGooglePreviewSummary"></p>
+  <pre id="turniGooglePreviewRows" class="small border rounded p-2" style="white-space:pre-wrap;max-height:48dvh;overflow:auto"></pre>
+  <form method="dialog" class="d-flex justify-content-end gap-2">
+    <button class="btn btn-secondary" value="cancel">Annulla</button>
+    <button class="btn btn-primary" value="confirm">Conferma</button>
+  </form>
+</dialog>
+<?php endif; ?>
 <div class="modal fade" id="loadingModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content bg-dark text-white">
@@ -239,10 +267,13 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
 </div>
 <script>
   const turniTipi = <?= json_encode($tipi) ?>;
+  const TURNI_GOOGLE_MODE = <?= $googleMode?'true':'false' ?>;
+  const TURNI_GOOGLE_CSRF = <?= json_encode($_SESSION['turni_google_csrf']) ?>;
   const TURNI_CAN_MANAGE = <?= $canManageTurni ? 'true' : 'false' ?>;
 </script>
-<script src="js/turni20260914.js"></script>
+<script src="js/turni20260914.js?v=20261227-google"></script>
 <?php if ($canInsertEvento): ?>
 <script src="js/eventi.js"></script>
 <?php endif; ?>
 <?php include 'includes/footer.php'; ?>
+

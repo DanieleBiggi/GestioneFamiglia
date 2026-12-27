@@ -1,0 +1,35 @@
+# Turni Google: attivazione su Aruba
+
+Google Calendar è fonte dei turni, non dei dati organizzativi. Il processo automatico legge esclusivamente il calendario dedicato e non esegue scritture Google. Il vecchio endpoint GOOGLE sincronizza solo gli eventi familiari, mai i turni, anche in modalità manuale. Il nuovo pulsante esegue la lettura dei turni e, dopo successo, richiama la sincronizzazione manuale degli eventi familiari già esistente. Il cron non sincronizza gli eventi familiari.
+
+## Prima della pubblicazione
+
+1. Backup del database e dei file. Distribuire insieme tutti i PHP/JS della PR; nessuna attivazione del cron prima del collaudo.
+2. Verificare su staging PHP 8.3/MySQL 5.6. Applicare una sola volta `sql/migrations/20261227_turni_google.sql` in manutenzione: ALTER converte la tabella turni da MyISAM a InnoDB; due nuove tabelle memorizzano stato e archivio di turni rimossi. Non eseguire DDL in una transazione. Verificare motori e conteggi.
+3. Il service account già utilizzato per Calendar deve poter leggere **Turni neuro** (condivisione: visualizzare i dettagli). Preferibile ridurre il suo permesso su quel calendario a lettura, mantenendo separato il calendario Famiglia. Credenziali e configurazione non vanno pubblicate. La directory config è ignorata dal repository e protetta; verificare la protezione HTTP anche su Aruba.
+4. Creare sul server `config/turni_google.php` (non caricare su GitHub). Esempio: sostituire i placeholder CON ID verificati in anagrafica, senza inventarli. Il calendario è quello già individuato, Turni neuro, verificare l'ID da impostazioni Google.
+   
+   ```php
+   <?php
+   return [
+       'mode' => 'google',
+       'family_id' => 0, // ID reale famiglia
+       'calendar_id' => 'ID_CALENDARIO_TURNI_NEURO',
+       'credentials' => __DIR__.'/service-account.json',
+       'types' => [
+           'Matt' => 0, // ID reale Mattina
+           'Pome' => 0, // ID reale Pomeriggio
+           // aggiungere riposo/ferie/notte solo dopo verifica
+       ],
+   ];
+   ```
+   I titoli sono confrontati senza distinzione di maiuscole e spazi ai bordi. Eventi non riconosciuti, ambigui o con durata non rappresentabile interrompono l'intero aggiornamento. Turni sovrapposti distinti vengono mantenuti. I tipi riposo devono essere eventi giornalieri singoli con tipo 00:00–00:00, e configurati anche nelle regole bambini se appropriato. Nessuna assenza è inferita come riposo.
+5. Aprire Turni, premere l'icona delle frecce e verificare la prima anteprima (inserimenti, variazioni, archiviazioni). Il cron non applica la prima importazione senza questa conferma. La conferma è vincolata al riepilogo corrente tramite hash; se i dati cambiano occorre ripetere l'anteprima. Le corrispondenze per ID mantengono note e bambini. Per i turni preesistenti senza ID corrispondente si adotta la riga soltanto se coincide univocamente per data, tipo e orari. Le rimozioni locali sono archiviate, con metadati, nella tabella turni_google_archive; nessuna rimozione Google.
+6. Verificare Home, calendario Turni, menu, organizzazione bambini e assegnazioni di custodia. Il periodo è mese attuale + due mesi successivi; storia e altri mesi non vengono riscritti. Se un ID ricompare fuori dal periodo o una cancellazione è massiva, il processo richiede una verifica o segnala il conflitto, anziché modificare automaticamente la storia.
+7. Solo dopo l'importazione riuscita, in Aruba > Hosting Linux > Processi Cron > Aggiungi Cron, scegliere istruzione PHP e percorso `scripts/turni_google_cron.php` (percorso reale sotto Gestionale25); frequenza manuale `*/30 * * * *` (UTC). Verificare che il cron PHP effettivo usa CLI e supporta PHP 8.3; lo script è deliberatamente non raggiungibile via HTTP. Controllare almeno due esecuzioni e la data ultimo aggiornamento. Se il piano non supporta CLI, non pubblicare un endpoint senza autenticazione: verificare una soluzione alternativa protetta.
+
+## Ripristino e sicurezza
+
+Disattivare prima il cron, impostare `mode => 'manual'` nel file privato. Riappaiono i pulsanti Singola, Multipla, Importa; il pulsante Eventi Google mantiene la funzione eventi. Non viene riattivato l'export distruttivo dei turni. Per ripristinare dati archiviati usare il backup o verificare manualmente il JSON dell'archivio. Non cambiare modalità mentre la sincronizzazione è in corso.
+
+Le scritture sono transazionali e serialize tra cron e pulsante. Se Google non risponde, o non è possibile leggere tutte le pagine, i dati precedenti e l'ultimo timestamp non sono modificati. Dopo un'ora senza successo, l'UI segnala dati obsoleti; le regole automatiche fuori turno non deducono disponibilità da turni non aggiornati o fuori finestra, ma conservano gli impedimenti già noti. Le assegnazioni manuali non vengono toccate.

@@ -86,4 +86,6 @@ if ($tripRes) {
     }
 }
 
-echo json_encode(['turni' => $turni, 'eventi' => $eventi]);
+require_once __DIR__.'/../includes/turni_google_config.php';
+echo json_encode(['turni' => $turni, 'eventi' => $eventi, 'google_status'=>gf_turni_google_enabled((int)$idFamiglia)?gf_turni_google_status($conn,(int)$idFamiglia):null]);
+

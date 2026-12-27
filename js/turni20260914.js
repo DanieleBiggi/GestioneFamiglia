@@ -1,5 +1,8 @@
 document.addEventListener('DOMContentLoaded', () => {
   let current = new Date();
+  current.setDate(1);
+  const googleMode = typeof TURNI_GOOGLE_MODE !== "undefined" && TURNI_GOOGLE_MODE;
+  let loadGeneration=0;
   let selectedType = null;
   let multiMode = false;
   let singleSelectionMode = false;
@@ -19,9 +22,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let firstRender = true;
 
   function loadTurni(year, month){
+    const generation=++loadGeneration;
     fetch(`ajax/turni_get.php?year=${year}&month=${month+1}`)
       .then(r=>r.json())
-      .then(data=>renderCalendar(year, month, data.turni || {}, data.eventi || []));
+      .then(data=>{if(generation===loadGeneration){renderCalendar(year, month, data.turni || {}, data.eventi || []); updateGoogleStatus(data.google_status);}});
   }
 
   function renderCalendar(year, month, turni, eventi){
@@ -180,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     monthLabel.textContent = new Intl.DateTimeFormat('it-IT',{month:'long',year:'numeric'}).format(new Date(year,month,1)).toUpperCase();
-    if(firstRender){
+    if(firstRender && !googleMode){
       window.scrollTo(0, document.body.scrollHeight);
       calendarContainer.scrollTop = calendarContainer.scrollHeight;
       firstRender = false;
@@ -224,8 +228,9 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const date=cell.dataset.date;
+    if(googleMode) return;
     const payload = selectedType==='delete' ? {date} : {date,id_tipo:selectedType};
-    fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+    fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json',...(googleMode?{'X-CSRF-Token':TURNI_GOOGLE_CSRF}:{})},body:JSON.stringify(payload)})
       .then(r=>r.json())
       .then(res=>{ if(res.success){ loadTurni(current.getFullYear(), current.getMonth()); }});
   });
@@ -244,11 +249,13 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   document.getElementById('btnSingolo').addEventListener('click', ()=>{
+    if(googleMode) return;
     multiMode=false;
     singleSelectionMode=true;
     toggleStateB(true);
   });
   document.getElementById('btnMultipla').addEventListener('click', ()=>{
+    if(googleMode) return;
     multiMode=true;
     singleSelectionMode=false;
     toggleStateB(true);
@@ -273,7 +280,7 @@ document.addEventListener('DOMContentLoaded', () => {
         id_utenti_bambini: Array.from(document.querySelectorAll('#turnoBambini input:checked')).map(cb=>cb.value).join(','),
         note: document.getElementById('turnoNote').value
       };
-      fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json',...(googleMode?{'X-CSRF-Token':TURNI_GOOGLE_CSRF}:{})},body:JSON.stringify(payload)})
         .then(r=>r.json())
         .then(res=>{ if(res.success){ editModal.hide(); loadTurni(current.getFullYear(), current.getMonth()); }});
     });
@@ -308,7 +315,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const requests=[];
     dragDates.forEach(date=>{
       const payload = selectedType==='delete'?{date}:{date,id_tipo:selectedType};
-      requests.push(fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}).then(r=>r.json()));
+      requests.push(fetch('ajax/turni_update.php',{method:'POST',headers:{'Content-Type':'application/json',...(googleMode?{'X-CSRF-Token':TURNI_GOOGLE_CSRF}:{})},body:JSON.stringify(payload)}).then(r=>r.json()));
     });
     Promise.all(requests).then(()=>{ loadTurni(current.getFullYear(), current.getMonth()); });
   });
@@ -316,7 +323,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('prevMonth').addEventListener('click', ()=>{current.setMonth(current.getMonth()-1);loadTurni(current.getFullYear(),current.getMonth());});
   document.getElementById('nextMonth').addEventListener('click', ()=>{current.setMonth(current.getMonth()+1);loadTurni(current.getFullYear(),current.getMonth());});
 
-  if (TURNI_CAN_MANAGE) {
+  if (TURNI_CAN_MANAGE && !googleMode) {
     document.getElementById('btnImporta')?.addEventListener('click', () => {
       if (importForm && importModal) {
         importForm.reset();
@@ -363,8 +370,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  document.getElementById('btnGoogle').addEventListener('click', async ()=>{
-    loadingModal && loadingModal.show();
+  async function syncFamilyEvents(showAlert=true){
+    if(showAlert) loadingModal?.show();
 
     try {
       const response = await fetch('ajax/turni_sync_google.php', {
@@ -396,14 +403,89 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error(data.message || data.error || 'Il server ha segnalato un errore di sincronizzazione.');
       }
 
-      alert(data?.message || 'Sincronizzazione completata');
+      if(showAlert) alert(data?.message || 'Sincronizzazione eventi completata');
+      return true;
     } catch (error) {
       console.error('Errore sincronizzazione Google Calendar:', error);
-      alert(`Errore durante la sincronizzazione:\n\n${error?.message || error}`);
+      if(showAlert) alert(`Errore durante la sincronizzazione eventi:\n\n${error?.message || error}`);
+      return false;
     } finally {
-      loadingModal && loadingModal.hide();
+      if(showAlert) loadingModal?.hide();
     }
+  }
+  document.getElementById('btnGoogle')?.addEventListener('click',()=>syncFamilyEvents());
+
+  function updateGoogleStatus(status){
+    if(!status) return;
+    const label=document.getElementById('turniSyncTime');
+    if(label) label.textContent=status.label;
+    document.getElementById('turniSyncLabel').textContent=status.stale?'Da aggiornare':'Ultimo aggiorn.';
+    document.getElementById('turniSyncStatus')?.classList.toggle('stale',status.stale);
+  }
+  function fitCalendar(){
+    if(!googleMode) return;
+    const shifter=document.getElementById('shifter');
+    const height=Math.floor((window.visualViewport?.height||window.innerHeight)-shifter.getBoundingClientRect().top-4);
+    shifter.style.setProperty('--turni-height',Math.max(300,height)+'px');
+  }
+  if(googleMode){
+    fitCalendar();
+    window.addEventListener('resize',fitCalendar);
+    window.visualViewport?.addEventListener('resize',fitCalendar);
+    // Refresh on return to the page and periodically; don't modify data here.
+    window.addEventListener('focus',()=>loadTurni(current.getFullYear(),current.getMonth()));
+    setInterval(()=>{if(!document.hidden)loadTurni(current.getFullYear(),current.getMonth());},60000);
+  }
+  async function pullGoogle(mode,hash){
+    const res=await fetch('ajax/turni_google_pull.php',{method:'POST',
+      headers:{'Content-Type':'application/json','X-CSRF-Token':TURNI_GOOGLE_CSRF},
+      body:JSON.stringify({mode,hash})});
+    const data=await res.json();
+    if(!res.ok||!data.success)throw new Error(data.message||'Sincronizzazione non riuscita');
+    return data;
+  }
+  function confirmGooglePreview(summary,lines){
+    const dialog=document.getElementById('turniGooglePreview');
+    if(!dialog?.showModal) return Promise.resolve(confirm(summary+'\n'+lines.join('\n')));
+    document.getElementById('turniGooglePreviewSummary').textContent=summary;
+    document.getElementById('turniGooglePreviewRows').textContent=lines.join('\n')||'Nessuna variazione ai turni.';
+    return new Promise(resolve=>{
+      dialog.returnValue='cancel';
+      dialog.addEventListener('close',()=>resolve(dialog.returnValue==='confirm'),{once:true});
+      dialog.showModal();
+    });
+  }
+  document.getElementById('turniSyncNow')?.addEventListener('click',async e=>{
+    const button=e.currentTarget;button.disabled=true;
+    button.setAttribute('aria-busy','true');
+    try{
+      let data=await pullGoogle('auto');
+      if(data.preview){
+        data=await pullGoogle('preview');
+        const lines=[];
+        for(const [name,rows] of Object.entries(data.plan)){
+          for(const row of rows){
+            const r=row.after||row;
+            const before=row.before;
+            const fmt=x=>x.data+' '+x.ora_inizio+'–'+x.ora_fine+' (tipo '+x.id_tipo+')';
+            lines.push(({insert:'Inserimento',update:'Aggiornamento',delete:'Archiviazione'}[name]||name)+': '+(before?fmt(before)+' → ':'')+fmt(r));
+          }
+        }
+        const msg='Prima sincronizzazione/verifica necessaria.\nPeriodo '+data.from+' – '+data.to+'\n'+
+          data.summary.insert+' inserimenti, '+data.summary.update+' aggiornamenti, '+data.summary.delete+' archiviazioni. I turni rimossi sono conservati in archivio.';
+        if(!await confirmGooglePreview(msg,lines))return;
+        data=await pullGoogle('confirm',data.hash);
+      }
+      updateGoogleStatus(data.status);
+      loadTurni(current.getFullYear(),current.getMonth());
+      // Preserve the existing manual family-events sync, never invoked by the shifts cron.
+      const eventsOk=await syncFamilyEvents(false);
+      loadTurni(current.getFullYear(),current.getMonth());
+      if(!eventsOk)alert('Turni aggiornati. Sincronizzazione eventi familiari non riuscita.');
+    }catch(error){alert(error.message||'Sincronizzazione non riuscita');}
+    finally{button.disabled=false;button.removeAttribute('aria-busy');}
   });
 
   loadTurni(current.getFullYear(), current.getMonth());
 });
+

@@ -16,6 +16,10 @@ if ($idFamiglia <= 0) {
     exit;
 }
 
+require_once __DIR__.'/../includes/turni_google_config.php';
+if (gf_turni_google_enabled($idFamiglia)) {
+    http_response_code(409); echo json_encode(['success'=>false,'error'=>'Turni gestiti da Google Calendar']); exit;
+}
 $data = json_decode(file_get_contents('php://input'), true);
 $items = $data['items'] ?? null;
 if (!is_array($items) || !$items) {
@@ -128,3 +132,4 @@ echo json_encode([
     'imported' => count($rowsToInsert),
     'months_replaced' => array_keys($months),
 ]);
+

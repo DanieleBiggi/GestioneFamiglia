@@ -5,6 +5,8 @@ require_once 'includes/permissions.php';
 require_once 'includes/organizzazione_bambini.php';
 $f=(int)($_SESSION['id_famiglia_gestione']??0);$uid=(int)($_SESSION['utente_id']??0);
 if(!$f||!$uid||!has_permission($conn,'page:turni.php','view')||!gf_b_rows($conn,'SELECT id_u2f FROM utenti2famiglie WHERE id_famiglia=? AND id_utente=?','ii',$f,$uid)){http_response_code(403);exit('Accesso negato');}
+require_once __DIR__.'/includes/turni_google_config.php';
+$googleStatus=gf_turni_google_enabled($f)?gf_turni_google_status($conn,$f):null;
 $manage=has_permission($conn,'table:turni_calendario','update');
 $_SESSION['bambini_csrf']=$_SESSION['bambini_csrf']??bin2hex(random_bytes(32));
 header('Cache-Control: no-store');
@@ -33,6 +35,7 @@ $week=$today->modify('monday this week');
     <h4 class="h5 mb-0">Organizzazione bambini</h4>
     <a class="btn btn-sm btn-outline-light" href="turni.php">Turni</a>
   </header>
+  <?php if($googleStatus && $googleStatus['stale']): ?><p class="b-warning small mb-1">Turni Google non aggiornati: verificare le disponibilità prima di confermare la custodia.</p><?php endif; ?>
   <div class="b-toolbar mb-1">
     <button class="btn btn-sm btn-outline-light b-icon" id="bPrev" type="button" aria-label="Settimana precedente" title="Settimana precedente"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
     <span class="b-range" id="bRange"></span>
@@ -109,3 +112,4 @@ $week=$today->modify('monday this week');
 </div>
 <script src="js/organizzazione_bambini.js?v=<?= hash_file('sha256',__DIR__.'/js/organizzazione_bambini.js') ?>"></script>
 <?php include 'includes/footer.php'; ?>
+

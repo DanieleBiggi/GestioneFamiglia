@@ -1,0 +1,31 @@
+name: Turni Google
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:5.6
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: turni_google_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -ptest"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, mbstring
+          coverage: none
+      - run: |
+          for f in includes/turni_google_config.php includes/turni_google_sync.php scripts/turni_google_cron.php ajax/turni_google_pull.php ajax/turni_sync_google_core.php ajax/turni_update.php ajax/turni_import.php ajax/turni_get.php turni.php organizzazione_bambini.php includes/bambini_disponibilita.php tests/turni_google.php; do php -l "$f" || exit 1; done
+          GF_TG_TEST_DB=turni_google_test php tests/turni_google.php
+          node --check js/turni20260914.js

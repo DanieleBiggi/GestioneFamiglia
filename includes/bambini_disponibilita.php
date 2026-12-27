@@ -26,7 +26,10 @@ function gf_b_availability_state(mysqli $db,int $f,string $from,string $to):arra
     $rules=gf_b_rows($db,'SELECT id,id_responsabile,modalita,valida_dal,giorni_mask,minuto_inizio,minuto_fine,tipi_lavoro,tipi_riposo,margine_prima,margine_dopo FROM bambini_regole WHERE id_famiglia=? ORDER BY id','i',$f);
     $types=$db->query('SELECT id,descrizione FROM turni_tipi WHERE attivo=1 ORDER BY id')->fetch_all(MYSQLI_ASSOC);
     $shifts=gf_b_rows($db,"SELECT t.id,t.data,t.id_tipo,COALESCE(NULLIF(t.ora_inizio,'00:00:00'),tp.ora_inizio) ora_inizio,COALESCE(NULLIF(t.ora_fine,'00:00:00'),tp.ora_fine) ora_fine FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo WHERE t.id_famiglia=? AND t.data BETWEEN ? AND ? ORDER BY t.data,t.id",'iss',$f,gf_b_date_add($from,-1),gf_b_date_add($to,1));
-    return ['disponibilita_configurabile'=>true,'regole'=>$rules,'eccezioni'=>gf_b_rows($db,'SELECT id,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note FROM bambini_eccezioni WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),'tipi_turno'=>$types,'turni_disponibilita'=>$shifts];
+    require_once __DIR__.'/turni_google_config.php';
+    $google=gf_turni_google_enabled($f)?gf_turni_google_status($db,$f):null;
+    if($google)$google=array_intersect_key($google,array_flip(['stale','from','to']));
+    return ['turni_google_status'=>$google,'disponibilita_configurabile'=>true,'regole'=>$rules,'eccezioni'=>gf_b_rows($db,'SELECT id,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note FROM bambini_eccezioni WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),'tipi_turno'=>$types,'turni_disponibilita'=>$shifts];
 }
 function gf_b_shift_day(array $r,array $shifts,string $day):array {
     $work=gf_b_csv_ids($r['tipi_lavoro']);$rest=gf_b_csv_ids($r['tipi_riposo']);$known=false;$unknown=false;$busy=[];
@@ -49,7 +52,7 @@ function gf_b_availability_day(array $state,string $day):array {
     $active=array_map('intval',array_column($state['responsabili'],'id'));$available=[];$blocked=[];$unknown=[];$shiftInfo=[];
     $weekday=(int)(new DateTimeImmutable($day))->format('N');
     foreach($state['regole']??[] as $r)if($r['modalita']==='fuori_turno'&&$r['valida_dal']<=$day&&in_array((int)$r['id_responsabile'],$active,true)){
-        $id=(int)$r['id_responsabile'];$info=gf_b_shift_day($r,$state['turni_disponibilita']??[],$day);$shiftInfo[$id]=$info;$blocked[$id]=$info['occupato'];
+        $id=(int)$r['id_responsabile'];$info=gf_b_shift_day($r,$state['turni_disponibilita']??[],$day);$gs=$state['turni_google_status']??null;if($gs&&($gs['stale']||$day<($gs['from']??'9999-12-31')||$day>($gs['to']??'0000-01-01')))$info['noto']=false;$shiftInfo[$id]=$info;$blocked[$id]=$info['occupato'];
     }
     foreach($state['regole']??[] as $r){
         $id=(int)$r['id_responsabile'];if(!in_array($id,$active,true)||$day<$r['valida_dal']||!((int)$r['giorni_mask'] & (1<<($weekday-1))))continue;
@@ -145,3 +148,4 @@ function gf_b_availability_normalize(array $p,array $state):?array {
     if(!$ops)foreach($state['regole'] as $old){$same=true;foreach($op as $k=>$v)if($k!=='tipo'&&(string)$old[$k]!== (string)$v)$same=false;if($same)return [];}
     $ops[]=$op;return $ops;
 }
+

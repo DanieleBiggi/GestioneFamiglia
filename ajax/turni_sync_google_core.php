@@ -3,7 +3,7 @@ header('Content-Type: application/json');
 include '../includes/session_check.php';
 include '../includes/db.php';
 include '../includes/permissions.php';
-if (!has_permission($conn, 'page:turni.php', 'view')) {
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !has_permission($conn, 'table:turni_calendario', 'update')) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Accesso negato']);
     exit;
@@ -12,7 +12,7 @@ $data = json_decode(file_get_contents('php://input'), true);
 $idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
 $year = isset($data['year']) ? (int)$data['year'] : 0;
 $month = isset($data['month']) ? (int)$data['month'] : -1; // 0-based
-if (!$idFamiglia || !$year || $month < 0) {
+if (!$idFamiglia || $year < 1970 || $year > 2100 || $month < 0 || $month > 11) {
     echo json_encode(['success' => false, 'message' => 'Parametri non validi']);
     exit;
 }
@@ -28,31 +28,6 @@ function log_sync(mysqli $conn, ?int $idTurno, ?int $idEvento, string $azione, s
     $stmt->execute();
     $stmt->close();
 }
-
-// Query turni
-$stmt = $conn->prepare(
-  'SELECT t.id, t.data, t.id_tipo, t.ora_inizio, t.ora_fine, t.google_calendar_eventid,
-          tp.descrizione, tp.colore_bg, tp.colore_testo,
-          tp.ora_inizio AS tp_ora_inizio, tp.ora_fine AS tp_ora_fine
-   FROM turni_calendario t
-   JOIN turni_tipi tp ON t.id_tipo = tp.id
-   WHERE t.id_famiglia = ?
-     AND t.data BETWEEN ? AND ?
-   ORDER BY t.data'
-);
-$stmt->bind_param('iss', $idFamiglia, $periodStart, $periodEnd);
-
-$stmt->execute();
-$res = $stmt->get_result();
-$turni = [];
-$turniGcIds = [];
-while ($row = $res->fetch_assoc()) {
-    $turni[] = $row;
-    if (!empty($row['google_calendar_eventid'])) {
-        $turniGcIds[$row['google_calendar_eventid']] = true;
-    }
-}
-$stmt->close();
 
 // Query eventi
 $evStmt = $conn->prepare(
@@ -100,10 +75,6 @@ if ($ruleRes) {
 require_once __DIR__ . '/../vendor/autoload.php';
 $credentialsFile = __DIR__ . '/../config/google_credentials.json';
 $tokenFile = __DIR__ . '/../config/google_token.json';
-if (!file_exists($credentialsFile)) {
-    echo json_encode(['success' => false, 'message' => 'Credenziali Google mancanti']);
-    exit;
-}
 try {
     /*
     $client = new Google_Client();
@@ -132,7 +103,6 @@ try {
     // NON impostare ->setSubject() (serve solo con delega di dominio Workspace)
 
     $service = new Google_Service_Calendar($client);
-    $calendarIdTurni = '405f4721b468b439755b6aad55d6b40e5c235f8511db6a29b95dc7f96ff329f0@group.calendar.google.com';
     $calendarIdEventi = '29f6c24acdde6722ed7eb92a5eff3d15bdc1a46d210def3314c1b05c15ac024f@group.calendar.google.com';
 
     // Timezone fisso
@@ -173,96 +143,8 @@ try {
         return date('Y-m-d', strtotime($date . ' +1 day'));
     };
     
-    // Sync turni: DB -> Google Calendar
-    foreach ($turni as $t) {
-        try {
-            $date = $t['data'];
-            // orari dal turno, fallback al tipo
-            $startTime = $normTime($t['ora_inizio'] ?? null) ?: $normTime($t['tp_ora_inizio'] ?? null);
-            $endTime   = $normTime($t['ora_fine']   ?? null) ?: $normTime($t['tp_ora_fine']   ?? null);
-
-            if ($startTime && $endTime) {
-                $evStart = ['dateTime' => $date . 'T' . $startTime, 'timeZone' => $timeZone];
-                $evEnd   = ['dateTime' => $date . 'T' . $endTime,   'timeZone' => $timeZone];
-            } else {
-                $evStart = ['date' => $date];
-                $evEnd   = ['date' => $endAllDay($date)];
-            }
-
-            $eventData = [
-                'summary' => $t['descrizione'],
-                'start'   => $evStart,
-                'end'     => $evEnd,
-            ];
-
-            $colBg = strtolower($t['colore_bg']);
-            if (isset($colorMap[$colBg])) {
-                $eventData['colorId'] = $colorMap[$colBg];
-            }
-
-            $payload = json_encode($eventData, JSON_UNESCAPED_UNICODE);
-
-            if (!empty($t['google_calendar_eventid'])) {
-                try {
-                    $service->events->patch($calendarIdTurni, $t['google_calendar_eventid'], new Google_Service_Calendar_Event($eventData));
-                    $upd = $conn->prepare('UPDATE turni_calendario SET data_ultima_sincronizzazione=NOW() WHERE id=?');
-                    $upd->bind_param('i', $t['id']);
-                    $upd->execute();
-                    $upd->close();
-                } catch (Google_Service_Exception $e) {
-                    if ($e->getCode() != 404) throw $e;
-                    $created = $service->events->insert($calendarIdTurni, new Google_Service_Calendar_Event($eventData));
-                    $newId = $created->getId();
-                    $upd = $conn->prepare('UPDATE turni_calendario SET google_calendar_eventid=?, data_ultima_sincronizzazione=NOW() WHERE id=?');
-                    $upd->bind_param('si', $newId, $t['id']);
-                    $upd->execute();
-                    $upd->close();
-                    $turniGcIds[$newId] = true;
-                }
-            } else {
-                $created = $service->events->insert($calendarIdTurni, new Google_Service_Calendar_Event($eventData));
-                $newId = $created->getId();
-                $upd = $conn->prepare('UPDATE turni_calendario SET google_calendar_eventid=?, data_ultima_sincronizzazione=NOW() WHERE id=?');
-                $upd->bind_param('si', $newId, $t['id']);
-                $upd->execute();
-                $upd->close();
-                $turniGcIds[$newId] = true;
-            }
-            log_sync($conn, (int)$t['id'], null, 'turno_db_to_google', 'success', '', $payload);
-        } catch (Exception $e) {
-            log_sync($conn, (int)$t['id'], null, 'turno_db_to_google', 'error', $e->getMessage(), $payload);
-        }
-    }
-
-    // Remove Google Calendar events not present in DB turni
-    $params = [
-        'singleEvents' => true,
-        'timeMin' => $timeMin,
-        'timeMax' => $timeMax,
-        'timeZone' => $timeZone
-    ];
-    $gEvents = $service->events->listEvents($calendarIdTurni, $params);
-    while (true) {
-        foreach ($gEvents->getItems() as $gEvent) {
-            $gcId = $gEvent->getId();
-            if (!isset($turniGcIds[$gcId])) {
-                try {
-                    $service->events->delete($calendarIdTurni, $gcId);
-                    log_sync($conn, null, null, 'turno_google_delete', 'success', '', json_encode(['id' => $gcId]));
-                } catch (Exception $ex) {
-                    log_sync($conn, null, null, 'turno_google_delete', 'error', $ex->getMessage(), json_encode(['id' => $gcId]));
-                }
-            }
-        }
-        $pageToken = $gEvents->getNextPageToken();
-        if ($pageToken) {
-            $params['pageToken'] = $pageToken;
-            $gEvents = $service->events->listEvents($calendarIdTurni, $params);
-        } else {
-            break;
-        }
-    }
-
+    // Turni: never write Google. The dedicated pull service owns synchronization.
+    // This legacy endpoint remains available only for the existing family events flow.
     // Insert DB eventi without calendar id into Google Calendar
     foreach ($eventiDb as $e) {
         if (empty($e['google_calendar_eventid'])) {
@@ -314,7 +196,6 @@ try {
             log_sync($conn, null, (int)$e['id'], 'evento_db_to_google', 'error', $ex->getMessage(), $payload);
         }
     }
-}
 
     // Fetch Google Calendar events and sync to DB
     $params = [
@@ -443,3 +324,4 @@ try {
     log_sync($conn, null, null, 'general', 'error', $e->getMessage(), null);
     echo json_encode(['success' => false, 'message' => $e->getMessage()]);
 }
+

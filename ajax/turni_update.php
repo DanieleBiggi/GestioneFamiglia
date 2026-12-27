@@ -18,6 +18,20 @@ $idBambini = $data['id_utenti_bambini'] ?? '';
 $note = $data['note'] ?? '';
 $idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
 
+require_once __DIR__.'/../includes/turni_google_config.php';
+if (gf_turni_google_enabled((int)$idFamiglia)) {
+    $uid=(int)($_SESSION['utente_id']??0);
+    $token=(string)($_SERVER['HTTP_X_CSRF_TOKEN']??'');
+    $member=$conn->prepare('SELECT id_u2f FROM utenti2famiglie WHERE id_famiglia=? AND id_utente=?');
+    $member->bind_param('ii',$idFamiglia,$uid);$member->execute();$allowed=(bool)$member->get_result()->fetch_assoc();$member->close();
+    if(!$allowed||empty($_SESSION['turni_google_csrf'])||!hash_equals($_SESSION['turni_google_csrf'],$token)){http_response_code(403);echo json_encode(['success'=>false,'error'=>'Accesso negato']);exit;}
+    if($id<=0){http_response_code(409);echo json_encode(['success'=>false,'error'=>'Turni gestiti da Google Calendar']);exit;}
+    // Work date, type and times cannot be changed locally. Preserve local-only metadata.
+    $stmt=$conn->prepare('UPDATE turni_calendario SET id_utenti_bambini=?,note=? WHERE id=? AND id_famiglia=?');
+    $stmt->bind_param('ssii',$idBambini,$note,$id,$idFamiglia);
+    $success=$stmt->execute();$stmt->close();
+    echo json_encode(['success'=>$success]);exit;
+}
 if ($id > 0) {
     if (!$idFamiglia || !$idTipo || !$oraInizio || !$oraFine) {
         echo json_encode(['success' => false]);
@@ -46,3 +60,4 @@ if ($id > 0) {
 }
 
 echo json_encode(['success' => $success]);
+
