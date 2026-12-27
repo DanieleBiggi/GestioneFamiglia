@@ -45,6 +45,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   #calendarContainer.hide-events .turno.event,
   #calendarContainer.hide-events .multi-event {display:none !important;}
 </style>
+<nav class="d-flex gap-2 my-2"><span class="btn btn-light" aria-current="page">Turni</span><a class="btn btn-outline-light" href="organizzazione_bambini.php">Bambini</a></nav>
 <div id="shifter" class="d-flex flex-column min-vh-100 p-0">
   <div class="bg-dark text-white p-3 position-sticky top-0">
     <div class="d-flex justify-content-center align-items-center">
@@ -114,7 +115,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
             <input type="time" class="form-control bg-dark text-white border-secondary" id="turnoOraFine" name="ora_fine" required>
           </div>
           <div class="mb-3">
-            <label class="form-label">Chi tiene i Bambini <i class="bi bi-info-circle" title="Utente collegato a famiglia attuale in gestione e con flag Disponibile per bambini a si"></i></label>
+            <label class="form-label">Chi tiene i Bambini (campo storico del turno) <i class="bi bi-info-circle" title="Utente collegato a famiglia attuale in gestione e con flag Disponibile per bambini a si"></i></label>
             <div id="turnoBambini">
               <?php foreach ($bambini as $b): ?>
               <div class="form-check form-check-inline">
