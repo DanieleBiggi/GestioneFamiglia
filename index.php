@@ -15,7 +15,7 @@ $canShoppingCount = has_permission($conn, 'page:lista_spesa.php', 'view') && has
 $agenda = [];
 $childcare = null;
 $agendaUnavailable = false;
-$dinner = ['text' => '', 'source' => 'none'];
+$dinner = ['text' => '', 'source' => 'none', 'note' => ''];
 $pendingShopping = null;
 // Un errore in un singolo servizio non deve rendere la home inutilizzabile.
 if ($idFamiglia > 0) {
@@ -316,7 +316,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
               <?php if ($carePending): ?><div class="small">Assegnazione da confermare</div><?php endif; ?>
               <?php foreach($childcare['avvisi'] as $avviso): ?><div class="small text-warning">Assegnazione da verificare: <?= htmlspecialchars($avviso['inizio'].'–'.$avviso['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php if($childcare['prossima']): $gap=$childcare['prossima']; ?>
-                <div class="small text-warning"><?= $gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:' ?> <?= htmlspecialchars($gap['giorno'].' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
+                <div class="small text-warning"><?= $gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:' ?> <?= htmlspecialchars(home_dashboard_short_date($gap['giorno']).' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
               <?php endif; ?>
               <a class="small home-dashboard-link" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
             </div>
@@ -337,6 +337,9 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
             <p class="small mb-2">Menù non disponibile.</p>
           <?php else: ?>
             <p class="small mb-2">Nessuna cena programmata per oggi.</p>
+          <?php endif; ?>
+          <?php if ($dinner['note'] !== ''): ?>
+            <div class="small border-top pt-2 mb-2 home-dashboard-dinner"><strong>Nota:</strong> <?= htmlspecialchars($dinner['note'], ENT_QUOTES, 'UTF-8') ?></div>
           <?php endif; ?>
           <a class="small mt-auto pt-2 home-dashboard-link" href="menu_cene.php" data-week-start="<?= $menuWeek ?>" onclick="window.GestioneMenuWeek?.set(this.dataset.weekStart)">Apri menù <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div>

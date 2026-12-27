@@ -22,16 +22,30 @@ if (!$id || !$idFamiglia || !is_string($raw)) {
     exit;
 }
 
+$noteProvided = array_key_exists('note', $_POST);
+$note = $_POST['note'] ?? '';
+if ($noteProvided && (!is_string($note) || mb_strlen(trim($note), 'UTF-8') > 1000)) {
+    http_response_code(422);
+    echo json_encode(['success'=>false,'error'=>'Nota non valida (massimo 1000 caratteri)']);
+    exit;
+}
+$note = $noteProvided ? trim($note) : '';
 $conn->begin_transaction();
 try {
     menu_rel_lock_family($conn, $idFamiglia);
-    $q = $conn->prepare('SELECT piatto FROM menu_cene_settimanale WHERE id=? AND id_famiglia=? FOR UPDATE');
+    $notesEnabled = menu_week_has_notes($conn);
+    if ($noteProvided && !$notesEnabled) {
+        $conn->rollback(); http_response_code(409);
+        echo json_encode(['success'=>false,'error'=>'Aggiornamento database necessario per le note']); exit;
+    }
+    $noteColumn = $notesEnabled ? 'note' : 'NULL AS note';
+    $q = $conn->prepare("SELECT piatto, $noteColumn FROM menu_cene_settimanale WHERE id=? AND id_famiglia=? FOR UPDATE");
     $q->bind_param('ii',$id,$idFamiglia); $q->execute();
     $row=$q->get_result()->fetch_assoc(); $q->close();
     if (!$row) { $conn->rollback(); http_response_code(404); echo json_encode(['success'=>false,'error'=>'Giorno non trovato']); exit; }
     $old = menu_week_links($conn,$idFamiglia,$id);
     $revision = $_POST['revision'] ?? null;
-    if ($revision !== null && (!is_string($revision) || !hash_equals(menu_week_revision((string)$row['piatto'],$old),$revision))) {
+    if ($revision !== null && (!is_string($revision) || !hash_equals(menu_week_revision((string)$row['piatto'],$old,$row['note']),$revision))) {
         $conn->rollback(); http_response_code(409);
         echo json_encode(['success'=>false,'error'=>'Menù modificato: ricarica la settimana']); exit;
     }
@@ -62,8 +76,13 @@ try {
         $links = $piatto === (string)$row['piatto'] && !$selected ? $old :
             menu_week_reconcile(menu_week_text_parts($piatto),array_merge($selected,$old));
     }
-    $stmt = $conn->prepare('UPDATE menu_cene_settimanale SET piatto = ? WHERE id = ? AND id_famiglia = ?');
-    $stmt->bind_param('sii', $piatto, $id, $idFamiglia);
+    if ($noteProvided) {
+        $stmt = $conn->prepare('UPDATE menu_cene_settimanale SET piatto = ?, note = ? WHERE id = ? AND id_famiglia = ?');
+        $stmt->bind_param('ssii', $piatto, $note, $id, $idFamiglia);
+    } else {
+        $stmt = $conn->prepare('UPDATE menu_cene_settimanale SET piatto = ? WHERE id = ? AND id_famiglia = ?');
+        $stmt->bind_param('sii', $piatto, $id, $idFamiglia);
+    }
     $stmt->execute();
     $stmt->close();
     menu_week_write_links($conn,$idFamiglia,$id,$links);

@@ -72,7 +72,12 @@
       }
       box.append(heading);
       if(periods.length)box.append(el('div',[...new Set(periods.map(x=>x.titolo))].join(', '),'small opacity-75'));
-      shifts.forEach(x=>box.append(el('div','Turno: '+x.descrizione+' '+(x.ora_inizio||'').slice(0,5)+'–'+(x.ora_fine||'').slice(0,5),'small opacity-75')));
+      shifts.forEach(x=>{
+        const shift=el('div','Turno: '+x.descrizione+' '+(x.ora_inizio||'').slice(0,5)+'–'+(x.ora_fine||'').slice(0,5),'small rounded px-2 py-1 mt-1 align-self-start');
+        const hex=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c);
+        if(hex(x.colore_bg)&&hex(x.colore_testo)){shift.style.backgroundColor=x.colore_bg;shift.style.color=x.colore_testo;}
+        box.append(shift);
+      });
       events.forEach(x=>{const start=x.data_evento===d&&x.ora_evento?x.ora_evento.slice(0,5)+' · ':'';box.append(el('div',start+x.titolo,'small'));});
       alerts.forEach(txt=>box.append(el('div',txt,'b-warning small mt-1')));
       if(pending&&!alerts.length)box.append(el('div','Assegnazione da confermare','b-warning small mt-1'));

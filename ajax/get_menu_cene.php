@@ -90,7 +90,9 @@ try {
     $masterLinks = menu_week_master_links($conn, $idFamiglia, $planInfo);
     // Carica esclusivamente il menu della settimana selezionata.
     $menu = [];
-    $stmt = $conn->prepare('SELECT id, giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ? ORDER BY id ASC');
+    $notesEnabled = menu_week_has_notes($conn);
+    $noteColumn = $notesEnabled ? 'note' : 'NULL AS note';
+    $stmt = $conn->prepare("SELECT id, giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ? ORDER BY id ASC");
     $stmt->bind_param('is', $idFamiglia, $startCurrent);
     $stmt->execute();
     $res = $stmt->get_result();
@@ -98,7 +100,7 @@ try {
         $day = gf_menu_normalize_day((string)$row['giorno']);
         if ($day !== null) {
             // In caso di record storici duplicati, prevale il più recente.
-            $menu[$day] = ['id' => (int)$row['id'], 'giorno' => $day, 'piatto' => $row['piatto'] ?? ''];
+            $menu[$day] = ['id' => (int)$row['id'], 'giorno' => $day, 'piatto' => $row['piatto'] ?? '', 'note' => $row['note'] ?? ''];
         }
     }
     $stmt->close();
@@ -113,12 +115,12 @@ try {
         $insert->execute();
         $menuId = (int)$conn->insert_id;
         menu_week_write_links($conn, $idFamiglia, $menuId, $masterLinks[$day] ?? []);
-        $menu[$day] = ['id' => $menuId, 'giorno' => $day, 'piatto' => $dish];
+        $menu[$day] = ['id' => $menuId, 'giorno' => $day, 'piatto' => $dish, 'note' => ''];
     }
     $insert->close();
     foreach ($menu as &$item) {
         $item['collegamenti'] = menu_week_links($conn, $idFamiglia, $item['id']);
-        $item['revision'] = menu_week_revision($item['piatto'], $item['collegamenti']);
+        $item['revision'] = menu_week_revision($item['piatto'], $item['collegamenti'], $item['note']);
     }
     unset($item);
     $catalog = menu_week_catalog($conn, $idFamiglia);
@@ -208,6 +210,7 @@ foreach ($days as $index => $day) {
 echo json_encode([
     'success' => true,
     'items' => $ordered,
+    'note_configurabili' => $notesEnabled,
     'catalogo' => $catalog,
     'generated' => $generated,
     'menuPlan' => [
