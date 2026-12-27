@@ -299,15 +299,16 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
           <?php endforeach; ?>
           <?php if (count($agenda) > 5): ?><p class="small mb-2">+<?= count($agenda) - 5 ?> altri impegni</p><?php endif; ?>
           <?php if ($agendaUnavailable): ?><p class="small mb-2">Alcuni impegni non disponibili.</p><?php endif; ?>
-          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'])): ?>
+          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'] || $childcare['avvisi'])): ?>
             <div class="border-top mt-2 pt-2">
               <h3 class="h6">Bambini</h3>
               <?php foreach($childcare['periodi'] as $period): ?><div class="small opacity-75"><?= htmlspecialchars($period,ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php foreach($childcare['oggi'] as $a): ?>
-                <div class="small py-1"><?= htmlspecialchars($a['orario'].' · '.$a['nome'].' · '.$a['responsabile'],ENT_QUOTES,'UTF-8') ?><?= $a['stato']==='da_confermare'?' (da confermare)':'' ?></div>
+                <div class="small py-1"><?= htmlspecialchars($a['orario'].' · '.$a['nome'].' · '.$a['responsabile'],ENT_QUOTES,'UTF-8') ?><?= $a['stato']==='da_confermare'?' (da confermare)':($a['stato']==='automatico'?' (ordinaria)':'') ?></div>
               <?php endforeach; ?>
+              <?php foreach($childcare['avvisi'] as $avviso): ?><div class="small text-warning">Assegnazione da verificare: <?= htmlspecialchars($avviso['inizio'].'–'.$avviso['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php if($childcare['prossima']): $gap=$childcare['prossima']; ?>
-                <div class="small text-warning">Da organizzare: <?= htmlspecialchars($gap['giorno'].' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
+                <div class="small text-warning"><?= $gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:' ?> <?= htmlspecialchars($gap['giorno'].' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
               <?php endif; ?>
               <a class="small link-light" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
             </div>
