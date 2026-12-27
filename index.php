@@ -13,6 +13,7 @@ $canEvents = has_permission($conn, 'page:eventi.php', 'view');
 $canDinner = has_permission($conn, 'page:menu_cene.php', 'view') && has_permission($conn, 'ajax:get_menu_cene', 'view');
 $canShoppingCount = has_permission($conn, 'page:lista_spesa.php', 'view') && has_permission($conn, 'ajax:get_lista_spesa', 'view');
 $agenda = [];
+$childcare = null;
 $agendaUnavailable = false;
 $dinner = ['text' => '', 'source' => 'none'];
 $pendingShopping = null;
@@ -25,6 +26,13 @@ if ($idFamiglia > 0) {
     if ($canCalendar) {
         try { $agenda = array_merge($agenda, home_dashboard_shifts($conn, $idFamiglia, $today)); }
         catch (Throwable $e) { $agendaUnavailable = true; error_log('Home turni: ' . $e->getMessage()); }
+    }
+    if ($canCalendar) {
+        try {
+            require_once __DIR__.'/includes/organizzazione_bambini.php';
+            if(gf_b_rows($conn,'SELECT id_u2f FROM utenti2famiglie WHERE id_famiglia=? AND id_utente=?','ii',$idFamiglia,(int)($_SESSION['utente_id']??0)))
+                $childcare=home_dashboard_childcare($conn,$idFamiglia,$today);
+        } catch(Throwable $e) { error_log('Home organizzazione bambini: '.get_class($e)); }
     }
     $agenda = home_dashboard_sort($agenda);
     if ($canDinner) {
@@ -291,6 +299,19 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
           <?php endforeach; ?>
           <?php if (count($agenda) > 5): ?><p class="small mb-2">+<?= count($agenda) - 5 ?> altri impegni</p><?php endif; ?>
           <?php if ($agendaUnavailable): ?><p class="small mb-2">Alcuni impegni non disponibili.</p><?php endif; ?>
+          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'])): ?>
+            <div class="border-top mt-2 pt-2">
+              <h3 class="h6">Bambini</h3>
+              <?php foreach($childcare['periodi'] as $period): ?><div class="small opacity-75"><?= htmlspecialchars($period,ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
+              <?php foreach($childcare['oggi'] as $a): ?>
+                <div class="small py-1"><?= htmlspecialchars($a['orario'].' · '.$a['nome'].' · '.$a['responsabile'],ENT_QUOTES,'UTF-8') ?><?= $a['stato']==='da_confermare'?' (da confermare)':'' ?></div>
+              <?php endforeach; ?>
+              <?php if($childcare['prossima']): $gap=$childcare['prossima']; ?>
+                <div class="small text-warning">Da organizzare: <?= htmlspecialchars($gap['giorno'].' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
+              <?php endif; ?>
+              <a class="small link-light" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
+            </div>
+          <?php endif; ?>
           <a class="small mt-auto pt-2 link-light" href="<?= $calendarHref ?>">Apri calendario <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div>
       </section>
@@ -358,3 +379,4 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
 <?php endif; ?>
 
 <?php include 'includes/footer.php'; ?>
+

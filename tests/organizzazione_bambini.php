@@ -1,0 +1,58 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/../includes/organizzazione_bambini.php';
+function check($ok,string $msg):void{if(!$ok)throw new RuntimeException($msg);}
+function throws(callable $fn):void{try{$fn();}catch(InvalidArgumentException|RuntimeException $e){return;}throw new RuntimeException('Eccezione attesa');}
+$state=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[['id'=>11],['id'=>12]],'periodi'=>[],'assegnazioni'=>[]];
+$p=['azione'=>'assegna','dal'=>'2027-07-12','al'=>'2027-07-25','id_responsabile'=>11];
+$r=gf_b_normalize($p,$state);check(count($r['operazioni'])===28,'14 giorni per 2 figli');
+check($r['operazioni'][0]['minuto_inizio']===0&&$r['operazioni'][0]['minuto_fine']===1440,'Giornata intera');
+$r=gf_b_normalize($p+['escludi'=>['2027-07-12'],'giorni_settimana'=>[1,2,3,4,5]],$state);check(count($r['operazioni'])===18,'Esclusioni e ricorrenza');
+throws(fn()=>gf_b_days('2027-02-30','2027-03-01'));
+throws(fn()=>gf_b_range(['inizio'=>'20:00','fine'=>'18:00']));
+throws(fn()=>gf_b_normalize(array_replace($p,['bambini'=>[999]]),$state));
+throws(fn()=>gf_b_normalize(array_replace($p,['id_responsabile'=>999]),$state));
+$state['periodi']=[['id_bambino'=>1,'dal'=>'2027-07-12','al'=>'2027-07-12','minuto_inizio'=>420,'minuto_fine'=>1200]];
+$a=['id'=>1,'id_bambino'=>1,'id_responsabile'=>11,'giorno'=>'2027-07-12','minuto_inizio'=>420,'minuto_fine'=>1080,'stato'=>'confermato','note'=>''];
+$state['assegnazioni']=[$a];
+$g=gf_b_coverage($state,'2027-07-12','2027-07-12');check(count($g)===1&&$g[0]['inizio']==='18:00'&&$g[0]['fine']==='20:00','Buco serale');
+$p=array_replace($p,['al'=>'2027-07-12','bambini'=>[1],'inizio'=>'18:00','fine'=>'20:00','id_responsabile'=>12]);
+$r=gf_b_normalize($p,$state);check(count($r['operazioni'])===1&&!$r['conflitti'],'Cambio alle 18 senza sovrapposizione');
+$state['assegnazioni'][]=array_replace($r['operazioni'][0],['id'=>2]);check(!gf_b_coverage($state,'2027-07-12','2027-07-12'),'Copertura completa');
+$r=gf_b_normalize($p,$state);check($r['gia_presenti']===1&&!$r['operazioni'],'Duplicato identico');
+$r=gf_b_normalize(array_replace($p,['inizio'=>'17:59']),$state);check(count($r['conflitti'])===2,'Conflitti');
+$state['assegnazioni'][1]['stato']='da_confermare';check(count(gf_b_coverage($state,'2027-07-12','2027-07-12'))===1,'Provvisorio non copre');
+echo "Test modello bambini OK\n";
+
+if(!getenv('GF_B_TEST_DB'))exit;
+mysqli_report(MYSQLI_REPORT_ERROR|MYSQLI_REPORT_STRICT);
+$db=new mysqli('127.0.0.1','root','test',getenv('GF_B_TEST_DB'),3306);$db->set_charset('utf8mb4');
+$db->query("CREATE TABLE utenti (id INT PRIMARY KEY,nome VARCHAR(80),cognome VARCHAR(80),soprannome VARCHAR(80),disponibile_per_soso INT,attivo INT)");
+$db->query("CREATE TABLE utenti2famiglie (id_u2f INT PRIMARY KEY,id_utente INT,id_famiglia INT)");
+$db->query("INSERT INTO utenti VALUES (11,'Nonna','','',1,1),(12,'Mamma','','',1,1),(99,'Altra famiglia','','',1,1)");
+$db->query("INSERT INTO utenti2famiglie VALUES (1,11,1),(2,12,1),(3,99,2)");
+$db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20261227_organizzazione_bambini.sql'));
+while($db->more_results())$db->next_result();
+$save=function(array $p,int $family=1)use($db){$a=gf_b_preview($db,$family,$p);check($a['salvabile'],'Piano salvabile');return gf_b_apply($db,$family,$p+['expected_hash'=>$a['expected_hash']]);};
+$base=['dal'=>'2027-07-12','al'=>'2027-07-25'];
+$save($base+['azione'=>'crea_bambino','nome'=>'A']);$save($base+['azione'=>'crea_bambino','nome'=>'B']);
+$save($base+['azione'=>'crea_bambino','nome'=>'C'],2);
+$save($base+['azione'=>'crea_periodo','titolo'=>'Estate','inizio'=>'07:00','fine'=>'20:00']);
+$p=$base+['azione'=>'assegna','id_responsabile'=>11,'inizio'=>'07:00','fine'=>'18:00'];
+$preview=gf_b_preview($db,1,$p);check(count($preview['operazioni'])===28,'Anteprima massiva');
+check(!gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'],'Anteprima non scrive');
+gf_b_apply($db,1,$p+['expected_hash'=>$preview['expected_hash']]);
+throws(fn()=>gf_b_apply($db,1,$p+['expected_hash'=>$preview['expected_hash']]));
+$save($base+['azione'=>'assegna','id_responsabile'=>12,'inizio'=>'18:00','fine'=>'20:00']);
+$s=gf_b_state($db,1,$base['dal'],$base['al']);check(count($s['assegnazioni'])===56,'56 righe');
+$db->query("CREATE TABLE turni_calendario (id INT PRIMARY KEY,data DATE,id_famiglia INT)");
+$db->query("INSERT INTO turni_calendario VALUES (1,'2027-07-12',1)");
+$db->query("DELETE FROM turni_calendario WHERE id_famiglia=1");
+check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===56,'Import turni non tocca assegnazioni');
+check(!gf_b_coverage($s,$base['dal'],$base['al']),'Coperto tutto');
+check(!gf_b_state($db,2,$base['dal'],$base['al'])['assegnazioni'],'Separazione famiglia');
+throws(fn()=>gf_b_preview($db,2,$base+['azione'=>'elimina_assegnazioni','ids'=>[(int)$s['assegnazioni'][0]['id']]]));
+throws(fn()=>gf_b_preview($db,1,$base+['azione'=>'assegna','id_responsabile'=>99]));
+$save($base+['azione'=>'elimina_assegnazioni','ids'=>[(int)$s['assegnazioni'][0]['id']]]);
+check(count(gf_b_coverage(gf_b_state($db,1,$base['dal'],$base['al']),$base['dal'],$base['al']))===1,'Rimozione esplicita');
+echo "Test database bambini OK\n";

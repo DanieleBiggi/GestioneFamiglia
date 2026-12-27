@@ -1,0 +1,33 @@
+name: Organizzazione bambini
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:5.6
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: bambini_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -ptest"
+          --health-interval=10s --health-timeout=5s --health-retries=12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, mbstring
+          coverage: none
+      - name: PHP lint e collaudo
+        run: |
+          for f in includes/organizzazione_bambini.php includes/home_dashboard.php index.php turni.php organizzazione_bambini.php ajax/organizzazione_bambini.php api/v1/organizzazione_bambini.php api/mcp.php tests/organizzazione_bambini.php; do php -l "$f" || exit 1; done
+          GF_B_TEST_DB=bambini_test php tests/organizzazione_bambini.php
+          php tests/mcp_tool_schema.php
+          node --check js/organizzazione_bambini.js

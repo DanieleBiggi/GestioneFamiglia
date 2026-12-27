@@ -107,3 +107,22 @@ function home_dashboard_pending_shopping(mysqli $db, int $family): int
     $stmt->close();
     return (int)$row['pending'];
 }
+
+
+function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day): array
+{
+    require_once __DIR__.'/organizzazione_bambini.php';
+    $date=$day->format('Y-m-d');$end=$day->modify('+14 days')->format('Y-m-d');
+    $state=gf_b_state($db,$family,$date,$end);
+    $children=array_column($state['bambini'],'nome','id');
+    $adults=array_column($state['responsabili'],'nome','id');
+    $today=[];$periods=[];
+    foreach($state['assegnazioni'] as $a)if($a['giorno']===$date){
+        $today[]=['nome'=>$children[$a['id_bambino']]??'Bambino','responsabile'=>$adults[$a['id_responsabile']]??'Responsabile non più disponibile',
+            'orario'=>gf_b_time((int)$a['minuto_inizio']).'–'.gf_b_time((int)$a['minuto_fine']),'stato'=>$a['stato']];
+    }
+    foreach($state['periodi'] as $p)if($p['dal']<=$date&&$p['al']>=$date)$periods[]=$p['titolo'];
+    $gaps=gf_b_coverage($state,$date,$end);$next=$gaps[0]??null;
+    if($next)$next['nome']=$children[$next['id_bambino']]??'Bambino';
+    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next];
+}

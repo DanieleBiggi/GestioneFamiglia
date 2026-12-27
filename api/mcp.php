@@ -44,6 +44,21 @@ function mcp_tools(): array {
     $requestId = ['type'=>'string', 'pattern'=>'^[A-Za-z0-9_-]{16,64}$',
         'description'=>'Identificativo univoco stabile per questa operazione. Riutilizzare lo stesso ID se la richiesta viene ripetuta.'];
     return [
+        mcp_tool('leggi_calendario', 'Leggi calendario familiare e turni',
+            'Sola lettura, intervallo massimo 366 giorni. Restituisce turni, eventi e organizzazione bambini della famiglia. I turni sono informativi: non inferire disponibilità né modificare Google.',
+            mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
+        mcp_tool('leggi_organizzazione_bambini', 'Leggi organizzazione bambini',
+            'Leggi catalogo bambini e responsabili, periodi, assegnazioni (ID, minuti da mezzanotte, 1440=24:00) e fasce non confermate. Intervallo massimo 366 giorni; non assumere che assenza di periodo significhi copertura.',
+            mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
+        mcp_tool('verifica_copertura_bambini', 'Verifica copertura bambini',
+            'Sola lettura: individua intervalli non coperti da assegnazioni confermate durante periodi configurati. Confronta turni solo come contesto, senza inferire disponibilità.',
+            mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
+        mcp_tool('anteprima_organizzazione_bambini', 'Anteprima organizzazione bambini',
+            'NON salva. Leggere sempre il catalogo prima. payload: azione=assegna, dal, al (YYYY-MM-DD inclusi), bambini (ID, omettere per tutti i profili configurati), id_responsabile, inizio/fine HH:MM (default 00:00/24:00), stato confermato|da_confermare, note, escludi (date), giorni_settimana (1=lun,7=dom), sostituisci_ids solo per sostituzioni esplicite. Oppure azione=crea_periodo con titolo, dal, al, bambini, inizio/fine; crea_bambino con nome e dal/al; elimina_assegnazioni|elimina_periodi con ids e dal/al. Mostrare operazioni, rimozioni, conflitti, chiedere consenso esplicito; non sovrascrivere automaticamente.',
+            mcp_schema(['payload'=>$payload],['payload']), true),
+        mcp_tool('modifica_organizzazione_bambini', 'Salva organizzazione bambini',
+            'Scrive SOLO dopo anteprima senza conflitti e consenso esplicito. Ripetere stesso payload con expected_hash, confirm=true e request_id univoco. Non modifica turni o Google.',
+            mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('cerca_movimenti', 'Cerca movimenti bancari',
             'Sola lettura: cerca i movimenti importati dei conti autorizzati per un intervallo massimo di 366 giorni. Restituisce importi firmati, data, descrizione e identificativo fonte; usa la paginazione e non dedurre che un movimento sia una spesa vacanza senza verifica.',
             mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date'],'q'=>['type'=>'string','maxLength'=>150],'source'=>['type'=>'string','enum'=>['bilancio_uscite','bilancio_entrate','movimenti_revolut']],'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100],'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>5000]], ['from','to']), true),
@@ -251,11 +266,11 @@ $args = $params['arguments'] ?? [];
 if (!is_array($args)) mcp_failure($id,-32602,'Argomenti non validi');
 $allowed = array_column(mcp_tools(),'name');
 if (!in_array($name, $allowed, true)) mcp_failure($id,-32602,'Strumento non disponibile');
-$write = in_array($name,['modifica_spesa_relazionale','modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
+$write = in_array($name,['modifica_organizzazione_bambini','modifica_spesa_relazionale','modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
 if ($write && ($args['confirm'] ?? null) !== true) mcp_failure($id,-32602,'Conferma esplicita obbligatoria');
 if ($write && (!is_string($args['request_id'] ?? null) ||
     !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $args['request_id']))) mcp_failure($id,-32602,'request_id mancante o non valido');
-if (in_array($name,['anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','crea_spesa','crea_vacanza','anteprima_spesa','anteprima_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) &&
+if (in_array($name,['anteprima_organizzazione_bambini','modifica_organizzazione_bambini','anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','crea_spesa','crea_vacanza','anteprima_spesa','anteprima_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) &&
     (!is_array($args['payload'] ?? null) || array_is_list($args['payload']))) mcp_failure($id,-32602,'payload JSON non valido');
 
 try {
@@ -350,7 +365,15 @@ try {
             $file .= '?week_start=' . rawurlencode($week);
         }
     }
-    $verb = in_array($name, ['anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
+    if (in_array($name,['leggi_calendario','leggi_organizzazione_bambini','verifica_copertura_bambini','anteprima_organizzazione_bambini','modifica_organizzazione_bambini'],true)) {
+        $file='organizzazione_bambini.php';
+        if (in_array($name,['leggi_calendario','leggi_organizzazione_bambini','verifica_copertura_bambini'],true)) {
+            $from=$args['from']??null; $to=$args['to']??null;
+            if (!is_string($from)||!is_string($to)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$from)||!preg_match('/^\d{4}-\d{2}-\d{2}$/D',$to)) mcp_failure($id,-32602,'Date obbligatorie YYYY-MM-DD');
+            $file.='?'.http_build_query(['from'=>$from,'to'=>$to],'','&',PHP_QUERY_RFC3986);
+        }
+    }
+    $verb = in_array($name, ['anteprima_organizzazione_bambini','modifica_organizzazione_bambini','anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
     if ($name === 'leggi_vacanza') {
         $vacId = filter_var($args['id_viaggio'] ?? null, FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
         if (!$vacId) mcp_failure($id,-32602,'ID vacanza non valido');
@@ -372,3 +395,4 @@ try {
     error_log('MCP API error: ' . $e->getMessage());
     mcp_json($id,['result'=>['content'=>[['type'=>'text','text'=>'Operazione non riuscita: verifica API e log server.']], 'isError'=>true]]);
 }
+
