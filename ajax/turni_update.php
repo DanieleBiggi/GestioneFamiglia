@@ -37,6 +37,15 @@ if ($id > 0) {
         echo json_encode(['success' => false]);
         exit;
     }
+    $q=$conn->prepare("SELECT t.id_tipo, COALESCE(NULLIF(t.ora_inizio,'00:00:00'),tp.ora_inizio) AS ora_inizio, COALESCE(NULLIF(t.ora_fine,'00:00:00'),tp.ora_fine) AS ora_fine FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo WHERE t.id=? AND t.id_famiglia=?");
+    $q->bind_param('ii',$id,$idFamiglia);$q->execute();$old=$q->get_result()->fetch_assoc();$q->close();
+    if(!$old){http_response_code(404);echo json_encode(['success'=>false,'error'=>'Turno non disponibile']);exit;}
+    if((int)$old['id_tipo']!==$idTipo&&substr($oraInizio,0,5)===substr((string)$old['ora_inizio'],0,5)&&substr($oraFine,0,5)===substr((string)$old['ora_fine'],0,5)){
+        $q=$conn->prepare('SELECT ora_inizio,ora_fine FROM turni_tipi WHERE id=? AND attivo=1');
+        $q->bind_param('i',$idTipo);$q->execute();$defaults=$q->get_result()->fetch_assoc();$q->close();
+        if(!$defaults){http_response_code(422);echo json_encode(['success'=>false,'error'=>'Tipo turno non valido']);exit;}
+        $oraInizio=$defaults['ora_inizio'];$oraFine=$defaults['ora_fine'];
+    }
     $stmt = $conn->prepare('UPDATE turni_calendario SET id_tipo = ?, ora_inizio = ?, ora_fine = ?, id_utenti_bambini = ?, note = ? WHERE id = ? AND id_famiglia = ?');
     $stmt->bind_param('issssii', $idTipo, $oraInizio, $oraFine, $idBambini, $note, $id, $idFamiglia);
     $success = $stmt->execute();
@@ -60,4 +69,3 @@ if ($id > 0) {
 }
 
 echo json_encode(['success' => $success]);
-

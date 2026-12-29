@@ -48,10 +48,10 @@ function mcp_tools(): array {
             'Sola lettura, intervallo massimo 366 giorni. Restituisce turni, eventi e organizzazione bambini della famiglia. Disponibilità calcolate solo da regole esplicite; turno mancante non equivale a riposo.',
             mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
         mcp_tool('leggi_organizzazione_bambini', 'Leggi organizzazione bambini',
-            'Leggi catalogo bambini e responsabili, periodi, assegnazioni (ID, minuti da mezzanotte, 1440=24:00) e fasce non confermate. Intervallo massimo 366 giorni; non assumere che assenza di periodo significhi copertura. Include regole, tipi turno, eccezioni, coperture automatiche e avvisi.',
+            'Leggi catalogo bambini e responsabili, periodi, assegnazioni (ID, minuti da mezzanotte, 1440=24:00) e fasce non confermate. Intervallo massimo 366 giorni; non assumere che assenza di periodo significhi copertura. Include regole, tipi turno, eccezioni, coperture automatiche, fasce richieste anche nel weekend e variazioni turni.',
             mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
         mcp_tool('verifica_copertura_bambini', 'Verifica copertura bambini',
-            'Sola lettura: individua intervalli non coperti da assegnazioni confermate durante periodi configurati. Include coperture automatiche ed evidenzia turni mancanti e accordi incompatibili.',
+            'Sola lettura: individua intervalli non coperti da assegnazioni confermate durante periodi configurati e weekend automatici; segnala possibili scoperture nei giorni scolastici con indisponibilità esplicita e orari scuola non configurati. Include variazioni turni, coperture automatiche e accordi incompatibili.',
             mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
         mcp_tool('anteprima_organizzazione_bambini', 'Anteprima organizzazione bambini',
             'NON salva. Leggere sempre il catalogo prima. payload: azione=assegna, dal, al (YYYY-MM-DD inclusi), bambini (ID, omettere per tutti i profili configurati), id_responsabile, inizio/fine HH:MM (default 00:00/24:00), stato confermato|da_confermare, note, escludi (date), giorni_settimana (1=lun,7=dom), sostituisci_ids solo per sostituzioni esplicite. Oppure azione=crea_periodo con titolo, dal, al, bambini, inizio/fine; crea_bambino con nome e dal/al; elimina_assegnazioni|elimina_periodi con ids e dal/al. Per disponibilità: crea_regola con id_responsabile, modalita=fissa|fuori_turno, valida_dal, giorni_settimana, inizio/fine e per fuori_turno tipi_lavoro/tipi_riposo (ID dal catalogo), margine_prima e margine_dopo (minuti); sostituisci_id opzionale. crea_eccezione con id_responsabile, dal/al, inizio/fine, disponibilita=disponibile|indisponibile, note. elimina_regola|elimina_eccezione con id, dal/al. Dal/al per regole delimitano l anteprima, non la validità. Mostrare operazioni, rimozioni, conflitti, avvisi, chiedere consenso esplicito; non sovrascrivere automaticamente.',
@@ -395,4 +395,3 @@ try {
     error_log('MCP API error: ' . $e->getMessage());
     mcp_json($id,['result'=>['content'=>[['type'=>'text','text'=>'Operazione non riuscita: verifica API e log server.']], 'isError'=>true]]);
 }
-

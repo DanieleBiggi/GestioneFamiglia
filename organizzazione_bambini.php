@@ -12,7 +12,8 @@ $_SESSION['bambini_csrf']=$_SESSION['bambini_csrf']??bin2hex(random_bytes(32));
 header('Cache-Control: no-store');
 include 'includes/header.php';
 $today=new DateTimeImmutable('today',new DateTimeZone('Europe/Rome'));
-$week=$today->modify('monday this week');
+$week=isset($_GET['avvisi'])?$today:$today->modify('monday this week');
+$end=$week->modify(isset($_GET['avvisi'])?'+60 days':'+6 days');
 ?>
 <style>
 #bambiniApp [hidden]{display:none!important}
@@ -45,7 +46,7 @@ $week=$today->modify('monday this week');
     <summary><i class="bi bi-sliders me-1" aria-hidden="true"></i>Filtri e riepilogo</summary>
     <div class="b-date-fields mt-2">
       <div><label class="small" for="bFrom">Dal</label><input class="form-control form-control-sm" type="date" id="bFrom" value="<?= $week->format('Y-m-d') ?>"></div>
-      <div><label class="small" for="bTo">Al</label><input class="form-control form-control-sm" type="date" id="bTo" value="<?= $week->modify('+6 days')->format('Y-m-d') ?>"></div>
+      <div><label class="small" for="bTo">Al</label><input class="form-control form-control-sm" type="date" id="bTo" value="<?= $end->format('Y-m-d') ?>"></div>
     </div>
     <div class="d-flex flex-wrap gap-2 mt-2">
       <button class="btn btn-sm btn-outline-light" id="bLoad" type="button">Mostra</button>
@@ -112,4 +113,3 @@ $week=$today->modify('monday this week');
 </div>
 <script src="js/organizzazione_bambini.js?v=<?= hash_file('sha256',__DIR__.'/js/organizzazione_bambini.js') ?>"></script>
 <?php include 'includes/footer.php'; ?>
-

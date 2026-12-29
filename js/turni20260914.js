@@ -270,6 +270,15 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  if(!googleMode){
+    const typeSelect=document.getElementById('turnoTipo');
+    typeSelect?.addEventListener('change',()=>{
+      const option=typeSelect.selectedOptions[0];
+      if(!option)return;
+      document.getElementById('turnoOraInizio').value=option.dataset.start||'';
+      document.getElementById('turnoOraFine').value=option.dataset.end||'';
+    });
+  }
   if(editModalEl){
     document.getElementById('saveTurno').addEventListener('click', ()=>{
       const payload = {
@@ -488,4 +497,3 @@ document.addEventListener('DOMContentLoaded', () => {
 
   loadTurni(current.getFullYear(), current.getMonth());
 });
-
