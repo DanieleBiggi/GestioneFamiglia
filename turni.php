@@ -65,7 +65,6 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   <?php if($canManageTurni): ?><button type="button" class="btn btn-sm btn-outline-light" id="turniSyncNow" aria-label="Sincronizza turni ora" title="Sincronizza turni ora"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button><?php endif; ?>
 <?php endif; ?>
 </nav>
-<?php if($googleMode): ?><div class="small mb-1"><a href="organizzazione_bambini.php?avvisi=1">Variazioni turni e avvisi bambini</a></div><?php endif; ?>
 <div id="shifter" class="d-flex flex-column p-0 <?= $googleMode?'google-mode':'min-vh-100' ?>">
   <div class="bg-dark text-white <?= $googleMode?'p-2':'p-3' ?> position-sticky top-0">
     <div class="d-flex justify-content-center align-items-center">
