@@ -30,12 +30,12 @@ $end=$week->modify(isset($_GET['avvisi'])?'+60 days':'+6 days');
 #bambiniApp .b-detail::backdrop{background:rgba(0,0,0,.55)}
 #bambiniApp .b-detail:focus{outline:none}
 #bambiniApp .b-warning{color:var(--text-color);border-left:3px solid #d59a00;padding-left:.5rem}
+  #turniNav {flex-wrap:nowrap; gap:.3rem; align-items:center;}
+  #turniNav .btn {padding:.25rem .45rem; white-space:nowrap; flex-shrink:0;}
+  @media(max-width:380px){#turniNav .btn{font-size:.78rem;padding:.25rem .35rem;}}
 </style>
+<nav id="turniNav" class="d-flex my-2"><a class="btn btn-sm btn-outline-light" href="turni.php">Turni</a><span class="btn btn-sm btn-light" aria-current="page">Bambini</span></nav>
 <div class="container-fluid pb-4" id="bambiniApp" data-csrf="<?= htmlspecialchars($_SESSION['bambini_csrf'],ENT_QUOTES) ?>" data-manage="<?= $manage?'1':'0' ?>">
-  <header class="d-flex justify-content-between align-items-center gap-2 my-2">
-    <h4 class="h5 mb-0">Organizzazione bambini</h4>
-    <a class="btn btn-sm btn-outline-light" href="turni.php">Turni</a>
-  </header>
   <?php if($googleStatus && $googleStatus['stale']): ?><p class="b-warning small mb-1">Turni Google non aggiornati: verificare le disponibilità prima di confermare la custodia.</p><?php endif; ?>
   <div class="b-toolbar mb-1">
     <button class="btn btn-sm btn-outline-light b-icon" id="bPrev" type="button" aria-label="Settimana precedente" title="Settimana precedente"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
