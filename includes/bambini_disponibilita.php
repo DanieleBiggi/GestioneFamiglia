@@ -70,11 +70,33 @@ function gf_b_availability_day(array $state,string $day):array {
     ksort($available);return ['disponibili'=>$available,'indisponibili'=>$blocked,'non_verificati'=>$unknown];
 }
 function gf_b_resolved(array $state,string $from,string $to):array {
-    $auto=[];$gaps=[];$warnings=[];$active=array_map('intval',array_column($state['responsabili'],'id'));$byDay=[];
+    $auto=[];$gaps=[];$warnings=[];$requiredOutput=[];$active=array_map('intval',array_column($state['responsabili'],'id'));$byDay=[];
     foreach($state['assegnazioni'] as $a)$byDay[$a['giorno']][(int)$a['id_bambino']][]=$a;
     foreach(gf_b_days($from,$to) as $day){
         $avail=gf_b_availability_day($state,$day);$required=[];
         foreach($state['periodi'] as $p)if($p['dal']<=$day&&$p['al']>=$day)$required[(int)$p['id_bambino']][]=[(int)$p['minuto_inizio'],(int)$p['minuto_fine']];
+        // Weekend coverage is opt-in via an active ordinary availability rule.
+        // On school days without a configured period, an explicit absence only
+        // produces potential gaps: school attendance/times are not known.
+        $weekday=(int)(new DateTimeImmutable($day))->format('N');
+        $weekend=$weekday>=6;
+        $enabled=false;
+        foreach($state['regole']??[] as $r)if($r['valida_dal']<=$day&&in_array((int)$r['id_responsabile'],$active,true)){$enabled=true;break;}
+        $potential=[];
+        foreach($state['eccezioni']??[] as $x)if($x['disponibilita']==='indisponibile'&&$x['dal']<=$day&&$x['al']>=$day&&in_array((int)$x['id_responsabile'],$active,true))
+            $potential[]=[(int)$x['minuto_inizio'],(int)$x['minuto_fine']];
+        foreach($state['bambini'] as $b){
+            $child=(int)$b['id'];
+            if($weekend&&($enabled||$potential))$required[$child][]=[0,1440];
+        }
+        $definite=$required;
+        if(!$weekend&&$potential)foreach($state['bambini'] as $b){
+            $child=(int)$b['id'];
+            // Configured explicit periods define the supervision window for that child.
+            if(empty($definite[$child]))$required[$child]=$potential;
+        }
+        foreach($definite as $child=>$ranges)foreach(gf_b_intervals($ranges) as [$s,$e])
+            $requiredOutput[]=['giorno'=>$day,'id_bambino'=>$child,'minuto_inizio'=>$s,'minuto_fine'=>$e];
         // Check manual commitments even outside school closures. Never delete or overwrite them.
         foreach($byDay[$day]??[] as $child=>$rows)foreach($rows as $a){
             $person=(int)$a['id_responsabile'];$range=[[(int)$a['minuto_inizio'],(int)$a['minuto_fine']]];
@@ -90,11 +112,15 @@ function gf_b_resolved(array $state,string $from,string $to):array {
             $remaining=gf_b_subtract($requiredRanges,$manual);$covered=$confirmed;
             foreach($avail['disponibili'] as $person=>$ranges){
                 $selected=gf_b_intersect($remaining,$ranges);
-                foreach($selected as [$s,$e])$auto[]=['giorno'=>$day,'id_bambino'=>$child,'id_responsabile'=>(int)$person,'minuto_inizio'=>$s,'minuto_fine'=>$e,'stato'=>'automatico'];
+                foreach(gf_b_intersect($selected,$definite[$child]??[]) as [$s,$e])$auto[]=['giorno'=>$day,'id_bambino'=>$child,'id_responsabile'=>(int)$person,'minuto_inizio'=>$s,'minuto_fine'=>$e,'stato'=>'automatico'];
                 $covered=array_merge($covered,$selected);$remaining=gf_b_subtract($remaining,$selected);
             }
             $unknown=[];foreach($avail['non_verificati'] as $v)$unknown=array_merge($unknown,$v);
             foreach(gf_b_subtract($requiredRanges,$covered) as [$s,$e]){
+                if(empty($definite[$child])){
+                    $gaps[]=['giorno'=>$day,'id_bambino'=>$child,'inizio'=>gf_b_time($s),'fine'=>gf_b_time($e),'motivo'=>'orari_scuola_non_configurati'];
+                    continue;
+                }
                 $unverified=gf_b_intersect([[$s,$e]],$unknown);
                 $segments=[];foreach($unverified as [$l,$r])$segments[]=[$l,$r,'disponibilita_non_verificata'];
                 foreach(gf_b_subtract([[$s,$e]],$unverified) as [$l,$r])$segments[]=[$l,$r,'da_organizzare'];
@@ -103,7 +129,7 @@ function gf_b_resolved(array $state,string $from,string $to):array {
         }
     }
     usort($gaps,fn($a,$b)=>[$a['giorno'],$a['inizio'],$a['id_bambino']]<=>[$b['giorno'],$b['inizio'],$b['id_bambino']]);
-    return ['coperture_automatiche'=>$auto,'fasce_non_confermate'=>$gaps,'avvisi_assegnazioni'=>$warnings];
+    return ['coperture_automatiche'=>$auto,'fasce_non_confermate'=>$gaps,'avvisi_assegnazioni'=>$warnings,'fasce_richieste'=>$requiredOutput];
 }
 function gf_b_rule_ids($input,array $known):string {
     if(!is_array($input)||count($input)>100)throw new InvalidArgumentException('Tipi turno non validi');
@@ -148,4 +174,3 @@ function gf_b_availability_normalize(array $p,array $state):?array {
     if(!$ops)foreach($state['regole'] as $old){$same=true;foreach($op as $k=>$v)if($k!=='tipo'&&(string)$old[$k]!== (string)$v)$same=false;if($same)return [];}
     $ops[]=$op;return $ops;
 }
-

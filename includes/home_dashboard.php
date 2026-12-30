@@ -120,7 +120,7 @@ function home_dashboard_pending_shopping(mysqli $db, int $family): int
 function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day): array
 {
     require_once __DIR__.'/organizzazione_bambini.php';
-    $date=$day->format('Y-m-d');$end=$day->modify('+14 days')->format('Y-m-d');
+    $date=$day->format('Y-m-d');$end=$day->modify('+60 days')->format('Y-m-d');
     $state=gf_b_state($db,$family,$date,$end);
     $children=array_column($state['bambini'],'nome','id');
     $adults=array_column($state['responsabili'],'nome','id');
@@ -136,7 +136,12 @@ function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day)
             'orario'=>gf_b_time((int)$a['minuto_inizio']).'–'.gf_b_time((int)$a['minuto_fine']),'stato'=>'automatico'];
     }
     usort($today,fn($a,$b)=>strcmp($a['orario'],$b['orario']));
+    if(!$periods&&array_filter($resolved['fasce_richieste'],fn($a)=>$a['giorno']===$date))$periods[]='Weekend';
     $gaps=$resolved['fasce_non_confermate'];$next=$gaps[0]??null;
+    $warnings=$resolved['avvisi_assegnazioni'];
+    require_once __DIR__.'/turni_google_variazioni.php';
+    $changes=gf_tgv_read($db,$family,$date,$end,true);
+    $status=$state['turni_google_status']??null;
     if($next)$next['nome']=$children[$next['id_bambino']]??'Bambino';
-    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>array_values(array_filter($resolved['avvisi_assegnazioni'],fn($a)=>$a['giorno']===$date))];
+    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>$warnings,'gap_count'=>count($gaps),'variazioni'=>$changes,'sync_stale'=>!empty($status['stale'])];
 }

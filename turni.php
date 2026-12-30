@@ -11,7 +11,7 @@ require_once __DIR__.'/includes/turni_google_config.php';
 $googleMode=gf_turni_google_enabled((int)$idFamiglia);
 $googleStatus=$googleMode?gf_turni_google_status($conn,(int)$idFamiglia):null;
 $_SESSION['turni_google_csrf']=$_SESSION['turni_google_csrf']??bin2hex(random_bytes(32));
-$tipiRes = $conn->query("SELECT id, descrizione, colore_bg, colore_testo FROM turni_tipi WHERE attivo = 1 ORDER BY descrizione");
+$tipiRes = $conn->query("SELECT id, descrizione, colore_bg, colore_testo, ora_inizio, ora_fine FROM turni_tipi WHERE attivo = 1 ORDER BY descrizione");
 $tipi = $tipiRes ? $tipiRes->fetch_all(MYSQLI_ASSOC) : [];
 $bambiniRes = $conn->query("SELECT u.id, COALESCE(NULLIF(u.soprannome,''), CONCAT(u.nome,' ',u.cognome)) AS nome FROM utenti u JOIN utenti2famiglie uf ON u.id = uf.id_utente WHERE disponibile_per_soso=1 AND uf.id_famiglia = $idFamiglia ORDER BY nome");
 $bambini = $bambiniRes ? $bambiniRes->fetch_all(MYSQLI_ASSOC) : [];
@@ -65,6 +65,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   <?php if($canManageTurni): ?><button type="button" class="btn btn-sm btn-outline-light" id="turniSyncNow" aria-label="Sincronizza turni ora" title="Sincronizza turni ora"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button><?php endif; ?>
 <?php endif; ?>
 </nav>
+<?php if($googleMode): ?><div class="small mb-1"><a href="organizzazione_bambini.php?avvisi=1">Variazioni turni e avvisi bambini</a></div><?php endif; ?>
 <div id="shifter" class="d-flex flex-column p-0 <?= $googleMode?'google-mode':'min-vh-100' ?>">
   <div class="bg-dark text-white <?= $googleMode?'p-2':'p-3' ?> position-sticky top-0">
     <div class="d-flex justify-content-center align-items-center">
@@ -119,7 +120,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
             <label for="turnoTipo" class="form-label">Tipo</label>
             <select class="form-select bg-dark text-white border-secondary" id="turnoTipo" name="id_tipo" required <?= $googleMode?'disabled':'' ?>>
               <?php foreach ($tipi as $t): ?>
-              <option value="<?= (int)$t['id'] ?>"><?= htmlspecialchars($t['descrizione']) ?></option>
+              <option value="<?= (int)$t['id'] ?>" data-start="<?= htmlspecialchars(substr((string)$t['ora_inizio'],0,5),ENT_QUOTES) ?>" data-end="<?= htmlspecialchars(substr((string)$t['ora_fine'],0,5),ENT_QUOTES) ?>"><?= htmlspecialchars($t['descrizione']) ?></option>
               <?php endforeach; ?>
             </select>
           </div>
@@ -271,9 +272,8 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   const TURNI_GOOGLE_CSRF = <?= json_encode($_SESSION['turni_google_csrf']) ?>;
   const TURNI_CAN_MANAGE = <?= $canManageTurni ? 'true' : 'false' ?>;
 </script>
-<script src="js/turni20260914.js?v=20261227-google"></script>
+<script src="js/turni20260914.js?v=<?= hash_file('sha256',__DIR__.'/js/turni20260914.js') ?>"></script>
 <?php if ($canInsertEvento): ?>
 <script src="js/eventi.js"></script>
 <?php endif; ?>
 <?php include 'includes/footer.php'; ?>
-

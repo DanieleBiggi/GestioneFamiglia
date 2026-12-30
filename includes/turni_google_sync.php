@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/turni_google_config.php';
+require_once __DIR__.'/turni_google_variazioni.php';
 
 function gf_tg_window(?DateTimeImmutable $now=null): array {
     $zone=new DateTimeZone('Europe/Rome');
@@ -159,6 +160,12 @@ function gf_tg_run(mysqli $db,int $family,string $mode='auto',?string $hash=null
             gf_tg_query($db,'DELETE FROM turni_calendario WHERE id=? AND id_famiglia=?','ii',[$l['id'],$family])->close();
         }
         $end=$until->modify('-1 day')->format('Y-m-d');
+        // Compare only days already imported from the same source; initial rollout
+        // and newly entered months establish a baseline, not a flood of alerts.
+        if($state&&$state['source_hash']===$sourceHash){
+            $changes=gf_tgv_diff($local,$remote,max($first,$state['period_from']),min($end,$state['period_to']));
+            gf_tgv_record($db,$family,$changes);
+        }
         gf_tg_query($db,'INSERT INTO turni_google_state (id_famiglia,last_success_at,period_from,period_to,source_hash) VALUES (?,UTC_TIMESTAMP(),?,?,?) ON DUPLICATE KEY UPDATE last_success_at=VALUES(last_success_at),period_from=VALUES(period_from),period_to=VALUES(period_to),source_hash=VALUES(source_hash)','isss',[$family,$first,$end,$sourceHash])->close();
         $db->commit();$transaction=false;
         return ['success'=>true,'summary'=>$summary,'status'=>gf_turni_google_status($db,$family)];

@@ -33,3 +33,10 @@ Google Calendar è fonte dei turni, non dei dati organizzativi. Il processo auto
 Disattivare prima il cron, impostare `mode => 'manual'` nel file privato. Riappaiono i pulsanti Singola, Multipla, Importa; il pulsante Eventi Google mantiene la funzione eventi. Non viene riattivato l'export distruttivo dei turni. Per ripristinare dati archiviati usare il backup o verificare manualmente il JSON dell'archivio. Non cambiare modalità mentre la sincronizzazione è in corso.
 
 Le scritture sono transazionali e serialize tra cron e pulsante. Se Google non risponde, o non è possibile leggere tutte le pagine, i dati precedenti e l'ultimo timestamp non sono modificati. Dopo un'ora senza successo, l'UI segnala dati obsoleti; le regole automatiche fuori turno non deducono disponibilità da turni non aggiornati o fuori finestra, ma conservano gli impedimenti già noti. Le assegnazioni manuali non vengono toccate.
+
+
+## Avvisi variazioni (2026-12-29)
+
+Applicare la migrazione additiva `sql/migrations/20261229_turni_google_variazioni.sql` prima del deploy. La sincronizzazione confronta gli insiemi giornalieri di tipo/orario durante la finestra già importata, anche se Google ricrea gli eventi con altri ID. Non registra variazioni sulla prima importazione o su mesi appena entrati nella finestra. Una variazione e l'aggiornamento dei turni sono salvati nella stessa transazione. La presa visione è condivisa nella famiglia, idempotente e non modifica gli accordi. Prima della migrazione i turni continuano a funzionare ma lo storico non è disponibile.
+
+Verificare su Aruba che la modalità Google e il cron siano attivi; verificare data ultimo successo, anteprima in sospeso e mapping reale dei titoli (ad esempio "Mattina", "Pomeriggio", non soltanto "Matt", "Pome"). Dopo la prima importazione verificare il 30 dicembre rispetto all'orario Google (07:00–13:45, non 12:30–19:42). Non sostituire gli orari Google con quelli anagrafici: sono ammessi turni personalizzati. In modalità manuale, cambiando tipo si propongono gli orari anagrafici; se un vecchio client invia entrambi gli orari precedenti identici, il server ripristina i default del nuovo tipo.

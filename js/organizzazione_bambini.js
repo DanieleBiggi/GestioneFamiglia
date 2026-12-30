@@ -57,21 +57,37 @@
       const events=state.eventi.filter(x=>x.data_evento<=d&&(x.data_fine||x.data_evento)>=d);
       const auto=state.coperture_automatiche.filter(x=>x.giorno===d);
       const warnings=state.avvisi_assegnazioni.filter(x=>x.giorno===d);
+      const required=(state.fasce_richieste||[]).filter(x=>x.giorno===d);
+      const changes=(state.variazioni_turni||[]).filter(x=>x.giorno===d);
+      const needsCoverage=periods.length>0||required.length>0;
       const box=el('section',undefined,'card bg-dark text-white b-day mb-2 p-2');
       const heading=el('div',undefined,'d-flex flex-wrap align-items-center justify-content-between gap-1');
       heading.append(el('h5',formatDay(d),'h6 mb-0'));
       const alerts=warnings.map(a=>'Verificare accordo: '+bname(a.id_bambino)+' · '+who(a.id_responsabile)+' '+a.inizio+'–'+a.fine);
-      missing.forEach(m=>alerts.push((m.motivo==='disponibilita_non_verificata'?'Disponibilità da verificare: ':'Da organizzare: ')+bname(m.id_bambino)+' '+m.inizio+'–'+m.fine));
+      missing.forEach(m=>alerts.push((m.motivo==='orari_scuola_non_configurati'?'Verificare orari scuola e custodia: ':m.motivo==='disponibilita_non_verificata'?'Disponibilità da verificare: ':'Da organizzare: ')+bname(m.id_bambino)+' '+m.inizio+'–'+m.fine));
       const names=[...new Set([...rows.filter(a=>a.stato==='confermato'),...auto].map(a=>who(a.id_responsabile)))];
       const pending=rows.some(a=>a.stato==='da_confermare');
-      if(rows.length||auto.length||periods.length||alerts.length){
+      if(rows.length||auto.length||needsCoverage||alerts.length){
         const issue=alerts.length>0||pending;
-        const covered=periods.length>0&&!issue&&names.length>0;
+        const covered=needsCoverage&&!issue&&names.length>0;
         const badge=btn((issue?'Da verificare':covered?'Coperta':'Responsabili')+(names.length?' · '+names.join(', '):''),()=>showDayDetail(d,rows,auto,alerts),'btn btn-sm b-coverage '+(issue?'btn-warning':covered?'btn-success':'btn-outline-light'));
         badge.title='Visualizza il dettaglio della copertura';heading.append(badge);
       }
       box.append(heading);
       if(periods.length)box.append(el('div',[...new Set(periods.map(x=>x.titolo))].join(', '),'small opacity-75'));
+      if(!periods.length&&required.length)box.append(el('div','Weekend · copertura automatica','small opacity-75'));
+      const fmtShifts=xs=>xs.length?xs.map(x=>x.descrizione+' '+String(x.ora_inizio||'').slice(0,5)+'–'+String(x.ora_fine||'').slice(0,5)).join(' / '):'Nessun turno';
+      changes.forEach(c=>{
+        const item=el('div',undefined,c.letto_il?'small opacity-75':'b-warning small mt-1');
+        item.append(el('div','Variazione turni: '+fmtShifts(c.prima)+' → '+fmtShifts(c.dopo)));
+        if(rows.length&&!c.letto_il)item.append(el('div','Accordo di custodia presente: verificare se gli orari sono ancora necessari.'));
+        if(manage&&!c.letto_il)item.append(btn('Presa visione',async()=>{
+          if(busy)return;busy=true;
+          try{await req({azione:'leggi_variazione',id:+c.id});await load();}
+          catch(e){status.textContent=e.message;}finally{busy=false;}
+        }));
+        box.append(item);
+      });
       shifts.forEach(x=>{
         const shift=el('div','Turno: '+x.descrizione+' '+(x.ora_inizio||'').slice(0,5)+'–'+(x.ora_fine||'').slice(0,5),'small rounded px-2 py-1 mt-1 align-self-start');
         const hex=c=>typeof c==='string'&&/^#[0-9a-f]{6}$/i.test(c);
@@ -89,7 +105,7 @@
   async function load(){
     const seq=++generation,range=[from.value,to.value];status.textContent='Caricamento…';state=null;days.replaceChildren();report='';
     if(manage){$('bPreview').hidden=true;$('bForm').dataset.replace='';}
-    try{const data=await req(null,range);if(seq!==generation)return;state=data;loadedRange=range;status.textContent=state.fasce_non_confermate.length?state.fasce_non_confermate.length+' fasce non confermate':state.periodi.length?'Nessuna fascia scoperta':'';catalog();render();if(manage){$('bStartDate').value=range[0];$('bEndDate').value=range[1];}}
+    try{const data=await req(null,range);if(seq!==generation)return;state=data;loadedRange=range;status.textContent=state.fasce_non_confermate.length?state.fasce_non_confermate.length+' fasce non confermate':(state.periodi.length||(state.fasce_richieste||[]).length)?'Nessuna fascia scoperta':'';if(state.turni_google_status?.stale)status.textContent+=' · Turni Google non aggiornati';if(state.turni_google_status&&state.variazioni_disponibili===false)status.textContent+=' · Storico variazioni non attivo';catalog();render();if(manage){$('bStartDate').value=range[0];$('bEndDate').value=range[1];}}
     catch(e){if(seq===generation)status.textContent=e.message;}
   }
   function formMode(){const a=$('bAction').value;$('bNameGroup').hidden=a==='assegna';$('bSchedule').hidden=a==='crea_bambino';$('bCareGroup').hidden=a!=='assegna';$('bAssignment').hidden=a!=='assegna';$('bForm').dataset.replace='';}
