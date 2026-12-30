@@ -14,6 +14,7 @@ $canDinner = has_permission($conn, 'page:menu_cene.php', 'view') && has_permissi
 $canShoppingCount = has_permission($conn, 'page:lista_spesa.php', 'view') && has_permission($conn, 'ajax:get_lista_spesa', 'view');
 $agenda = [];
 $childcare = null;
+$shiftSyncError = null;
 $agendaUnavailable = false;
 $dinner = ['text' => '', 'source' => 'none', 'note' => ''];
 $pendingShopping = null;
@@ -24,6 +25,10 @@ if ($idFamiglia > 0) {
         catch (Throwable $e) { $agendaUnavailable = true; error_log('Home eventi: ' . $e->getMessage()); }
     }
     if ($canCalendar) {
+        try {
+            require_once __DIR__.'/includes/turni_google_config.php';
+            if(gf_turni_google_enabled($idFamiglia))$shiftSyncError=gf_turni_google_status($conn,$idFamiglia)['error'];
+        }catch(Throwable $e){error_log('Home stato turni: '.get_class($e));}
         try { $agenda = array_merge($agenda, home_dashboard_shifts($conn, $idFamiglia, $today)); }
         catch (Throwable $e) { $agendaUnavailable = true; error_log('Home turni: ' . $e->getMessage()); }
     }
@@ -281,6 +286,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
 <?php if ($idFamiglia > 0 && ($canCalendar || $canEvents || $canDinner)): ?>
 <section id="homeDashboard" class="mb-4" aria-labelledby="homeToday">
   <h1 id="homeToday" class="h5 mb-3"><?= htmlspecialchars(home_dashboard_day_label($today), ENT_QUOTES, 'UTF-8') ?></h1>
+  <?php if($shiftSyncError): ?><div class="alert alert-warning py-2 small" role="status"><strong>Sincronizzazione turni bloccata.</strong> <?= htmlspecialchars($shiftSyncError,ENT_QUOTES,'UTF-8') ?> <a href="turni.php" class="alert-link">Apri Turni</a></div><?php endif; ?>
   <div class="home-dashboard-grid">
     <?php if ($canCalendar || $canEvents): ?>
       <section id="homeAgenda" class="home-dashboard-card card bg-dark text-white border-secondary rounded-3">
@@ -320,7 +326,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
               <?php endif; ?>
               <?php if($childcare['gap_count']>1): ?><div class="small text-warning"><?= (int)$childcare['gap_count'] ?> fasce da verificare nei prossimi 60 giorni</div><?php endif; ?>
               <?php if($childcare['variazioni']): ?><div class="small text-warning"><?= count($childcare['variazioni']) ?> variazioni turni da leggere</div><?php endif; ?>
-              <?php if($childcare['sync_stale']): ?><div class="small text-warning">Turni Google non aggiornati</div><?php endif; ?>
+              <?php if($childcare['sync_stale']&&!$shiftSyncError): ?><div class="small text-warning">Turni Google non aggiornati</div><?php endif; ?>
               <a class="small home-dashboard-link" href="organizzazione_bambini.php?avvisi=1">Apri organizzazione bambini</a>
             </div>
           <?php endif; ?>

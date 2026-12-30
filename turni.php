@@ -65,6 +65,9 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   <?php if($canManageTurni): ?><button type="button" class="btn btn-sm btn-outline-light" id="turniSyncNow" aria-label="Sincronizza turni ora" title="Sincronizza turni ora"><i class="bi bi-arrow-repeat" aria-hidden="true"></i></button><?php endif; ?>
 <?php endif; ?>
 </nav>
+<?php if($googleMode): ?>
+<div id="turniSyncError" class="alert alert-warning py-1 px-2 mb-1 small <?= empty($googleStatus['error'])?'d-none':'' ?>" role="status"><strong>Sincronizzazione turni bloccata.</strong> <span id="turniSyncErrorReason"><?= htmlspecialchars($googleStatus['error']??'',ENT_QUOTES,'UTF-8') ?></span></div>
+<?php endif; ?>
 <div id="shifter" class="d-flex flex-column p-0 <?= $googleMode?'google-mode':'min-vh-100' ?>">
   <div class="bg-dark text-white <?= $googleMode?'p-2':'p-3' ?> position-sticky top-0">
     <div class="d-flex justify-content-center align-items-center">
