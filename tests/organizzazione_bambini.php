@@ -37,6 +37,7 @@ $scenario['regole'][2]['margine_dopo']=30;$r=gf_b_resolved($scenario,$day,$day);
 $scenario['turni_disponibilita']=[];$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['motivo']==='disponibilita_non_verificata','Turno assente non è riposo');
 $scenario['turni_disponibilita']=[['data'=>$day,'id_tipo'=>1,'ora_inizio'=>null,'ora_fine'=>null]];$r=gf_b_resolved($scenario,$day,$day);check($r['fasce_non_confermate'][0]['motivo']==='disponibilita_non_verificata','Turno lavorativo senza orario non è riposo');
 $scenario['turni_disponibilita']=[['data'=>$day,'id_tipo'=>2]];check(!gf_b_resolved($scenario,$day,$day)['fasce_non_confermate'],'Riposo esplicito');
+$scenario['bambini']=[['id'=>1]];
 $weekend='2027-01-16';$scenario['periodi'][0]['dal']=$scenario['periodi'][0]['al']=$weekend;$scenario['assegnazioni']=[];$scenario['turni_disponibilita']=[];
 check(!gf_b_resolved($scenario,$weekend,$weekend)['fasce_non_confermate'],'Sabato ordinario');
 $scenario['eccezioni']=[['id_responsabile'=>11,'dal'=>$weekend,'al'=>'2027-01-17','minuto_inizio'=>0,'minuto_fine'=>1440,'disponibilita'=>'indisponibile']];
@@ -45,6 +46,27 @@ $scenario['turni_disponibilita']=[['data'=>$weekend,'id_tipo'=>2],['data'=>'2027
 $r=gf_b_resolved($scenario,$weekend,$weekend);check($r['fasce_non_confermate'][0]['fine']==='07:30','Notturno giorno precedente e rientro');
 $scenario['assegnazioni']=[['id'=>22,'giorno'=>$weekend,'id_bambino'=>1,'id_responsabile'=>11,'minuto_inizio'=>0,'minuto_fine'=>1440,'stato'=>'confermato']];
 $r=gf_b_resolved($scenario,$weekend,$weekend);check(count($r['avvisi_assegnazioni'])===1&&!$r['coperture_automatiche'],'Assegnazione incompatibile conservata e segnalata');
+// Real regressions: no explicitly configured weekend period, two children.
+$week=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[['id'=>11],['id'=>12],['id'=>13]],'regole'=>[$rule(11,'fissa',96,0,1440),$rule(12,'fuori_turno',127,0,1440)],'eccezioni'=>[['id_responsabile'=>11,'dal'=>'2027-01-15','al'=>'2027-01-17','minuto_inizio'=>0,'minuto_fine'=>1440,'disponibilita'=>'indisponibile']],'periodi'=>[],'assegnazioni'=>[],
+ 'turni_disponibilita'=>[['data'=>'2027-01-15','id_tipo'=>1,'ora_inizio'=>'13:30:00','ora_fine'=>'19:45:00'],['data'=>'2027-01-16','id_tipo'=>1,'ora_inizio'=>'07:00:00','ora_fine'=>'13:45:00'],['data'=>'2027-01-16','id_tipo'=>1,'ora_inizio'=>'13:30:00','ora_fine'=>'19:45:00'],['data'=>'2027-01-17','id_tipo'=>1,'ora_inizio'=>'07:00:00','ora_fine'=>'13:45:00']]];
+$r=gf_b_resolved($week,'2027-01-15','2027-01-17');
+check(count($r['fasce_non_confermate'])===6,'Due figli, tre giornate senza periodo');
+check($r['fasce_non_confermate'][0]['motivo']==='orari_scuola_non_configurati','Venerdì: possibile scopertura, non dato scolastico inventato');
+check($r['fasce_non_confermate'][2]['inizio']==='07:00'&&$r['fasce_non_confermate'][2]['fine']==='19:45','Unione turni sabato');
+check($r['fasce_non_confermate'][4]['fine']==='13:45','Domenica mattina');
+foreach(['2027-01-15','2027-01-16','2027-01-17'] as $d)foreach([1,2] as $child)$week['assegnazioni'][]=['id_bambino'=>$child,'giorno'=>$d,'id_responsabile'=>13,'minuto_inizio'=>0,'minuto_fine'=>1440,'stato'=>'confermato'];
+check(!gf_b_resolved($week,'2027-01-15','2027-01-17')['fasce_non_confermate'],'Nico risolve tutte le fasce');
+$week['assegnazioni']=[];$week['eccezioni']=[];
+check(!gf_b_resolved($week,'2027-01-16','2027-01-17')['fasce_non_confermate'],'Weekend ordinario con papà');
+check(!gf_b_resolved($week,'2027-01-15','2027-01-15')['fasce_non_confermate'],'Feriale senza periodo/eccezione');
+$d='2026-12-30';$week['periodi']=[];$week['assegnazioni']=[];
+foreach([1,2] as $child){
+    $week['periodi'][]=['id_bambino'=>$child,'dal'=>$d,'al'=>$d,'minuto_inizio'=>0,'minuto_fine'=>1440];
+    $week['assegnazioni'][]=['id_bambino'=>$child,'giorno'=>$d,'id_responsabile'=>13,'minuto_inizio'=>750,'minuto_fine'=>1182,'stato'=>'confermato'];
+}
+$week['turni_disponibilita']=[['data'=>$d,'id_tipo'=>1,'ora_inizio'=>'07:00:00','ora_fine'=>'13:45:00']];
+$r=gf_b_resolved($week,$d,$d);
+check(count($r['fasce_non_confermate'])===2&&$r['fasce_non_confermate'][0]['inizio']==='07:00'&&$r['fasce_non_confermate'][0]['fine']==='12:30','Cambio turno del 30 dicembre, accordi preservati');
 echo "Test modello bambini OK\n";
 
 if(!getenv('GF_B_TEST_DB'))exit;

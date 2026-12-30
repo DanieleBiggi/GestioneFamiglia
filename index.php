@@ -300,7 +300,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
           <?php endforeach; ?>
           <?php if (count($agenda) > 5): ?><p class="small mb-2">+<?= count($agenda) - 5 ?> altri impegni</p><?php endif; ?>
           <?php if ($agendaUnavailable): ?><p class="small mb-2">Alcuni impegni non disponibili.</p><?php endif; ?>
-          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'] || $childcare['avvisi'])): ?>
+          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'] || $childcare['avvisi'] || $childcare['variazioni'] || $childcare['sync_stale'])): ?>
             <div class="border-top mt-2 pt-2">
               <h3 class="h6">Bambini</h3>
               <?php foreach($childcare['periodi'] as $period): ?><div class="small opacity-75"><?= htmlspecialchars($period,ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
@@ -308,17 +308,20 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
                 $careConfirmed = array_values(array_unique(array_column(array_filter($childcare['oggi'], static fn($a) => $a['stato'] !== 'da_confermare'), 'responsabile')));
                 $carePending = (bool)array_filter($childcare['oggi'], static fn($a) => $a['stato'] === 'da_confermare');
                 $careGapToday = $childcare['prossima'] && $childcare['prossima']['giorno'] === $today->format('Y-m-d');
-                $careCovered = $childcare['periodi'] && !$careGapToday && !$carePending && !$childcare['avvisi'] && $careConfirmed;
+                $careCovered = $childcare['periodi'] && !$careGapToday && !$carePending && !array_filter($childcare['avvisi'],fn($a)=>$a['giorno']===$today->format('Y-m-d')) && $careConfirmed;
               ?>
               <?php if ($careConfirmed): ?>
                 <div class="small py-1"><span class="<?= $careCovered ? 'badge text-bg-success text-wrap' : '' ?>"><?= htmlspecialchars(implode(', ', $careConfirmed), ENT_QUOTES, 'UTF-8') ?></span></div>
               <?php endif; ?>
               <?php if ($carePending): ?><div class="small">Assegnazione da confermare</div><?php endif; ?>
-              <?php foreach($childcare['avvisi'] as $avviso): ?><div class="small text-warning">Assegnazione da verificare: <?= htmlspecialchars($avviso['inizio'].'–'.$avviso['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
+              <?php foreach(array_slice($childcare['avvisi'],0,2) as $avviso): ?><div class="small text-warning">Assegnazione da verificare: <?= htmlspecialchars(home_dashboard_short_date($avviso['giorno']).' · '.$avviso['inizio'].'–'.$avviso['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php if($childcare['prossima']): $gap=$childcare['prossima']; ?>
-                <div class="small text-warning"><?= $gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:' ?> <?= htmlspecialchars(home_dashboard_short_date($gap['giorno']).' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
+                <div class="small text-warning"><?= $gap['motivo']==='orari_scuola_non_configurati'?'Verificare orari scuola:':($gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:') ?> <?= htmlspecialchars(home_dashboard_short_date($gap['giorno']).' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
               <?php endif; ?>
-              <a class="small home-dashboard-link" href="organizzazione_bambini.php">Apri organizzazione bambini</a>
+              <?php if($childcare['gap_count']>1): ?><div class="small text-warning"><?= (int)$childcare['gap_count'] ?> fasce da verificare nei prossimi 60 giorni</div><?php endif; ?>
+              <?php if($childcare['variazioni']): ?><div class="small text-warning"><?= count($childcare['variazioni']) ?> variazioni turni da leggere</div><?php endif; ?>
+              <?php if($childcare['sync_stale']): ?><div class="small text-warning">Turni Google non aggiornati</div><?php endif; ?>
+              <a class="small home-dashboard-link" href="organizzazione_bambini.php?avvisi=1">Apri organizzazione bambini</a>
             </div>
           <?php endif; ?>
           <a class="small mt-auto pt-2 home-dashboard-link" href="<?= $calendarHref ?>">Apri calendario <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
@@ -391,4 +394,3 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
 <?php endif; ?>
 
 <?php include 'includes/footer.php'; ?>
-
