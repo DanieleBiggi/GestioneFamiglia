@@ -58,7 +58,7 @@ function gf_tg_row($event,array $map,array $types,DateTimeImmutable $from,DateTi
     if($day<$from->format('Y-m-d')||$day>=$until->format('Y-m-d'))return null;
     $title=mb_strtolower(trim((string)$event->getSummary()),'UTF-8');
     $type=(int)($map[$title]??0);
-    if(!$type||!isset($types[$type]))throw new RuntimeException('Tipo turno Google non riconosciuto: '.$title);
+    if(!$type||!isset($types[$type]))throw new GfTgUnknownType($title);
     if($dt){
         if(!$end->getDateTime())throw new RuntimeException('Evento con fine non valida');
         $s=(new DateTimeImmutable($dt))->setTimezone($zone);
@@ -114,15 +114,16 @@ function gf_tg_read_google(array $config,array $types,DateTimeImmutable $from,Da
     usort($out,fn($a,$b)=>strcmp($a['google_calendar_eventid'],$b['google_calendar_eventid']));
     return $out;
 }
-function gf_tg_run(mysqli $db,int $family,string $mode='auto',?string $hash=null,?callable $reader=null): array {
+function gf_tg_run(mysqli $db,int $family,string $mode='auto',?string $hash=null,?callable $reader=null,?callable $notify=null): array {
     if(!gf_turni_google_enabled($family))throw new RuntimeException('Modalità Google non attiva per la famiglia');
-    $config=gf_turni_google_config();gf_tg_require_schema($db);
+    $config=gf_turni_google_config();
     $lock='gf_turni_google_'.$family;
     $q=gf_tg_query($db,'SELECT GET_LOCK(?, 0) AS acquired','s',[$lock]);
     $acquired=(int)$q->get_result()->fetch_assoc()['acquired'];$q->close();
     if(!$acquired)throw new RuntimeException('Sincronizzazione già in corso');
     $transaction=false;
     try {
+        gf_tg_require_schema($db);
         [$from,$until]=gf_tg_window();$first=$from->format('Y-m-d');$last=$until->format('Y-m-d');
         $types=[];foreach($db->query('SELECT id,ora_inizio,ora_fine FROM turni_tipi WHERE attivo=1')->fetch_all(MYSQLI_ASSOC) as $t)$types[(int)$t['id']]=$t;
         $remote=($reader??'gf_tg_read_google')($config,$types,$from,$until); // Complete successful download BEFORE any local mutation.
@@ -147,7 +148,8 @@ function gf_tg_run(mysqli $db,int $family,string $mode='auto',?string $hash=null
         if(count($plan['delete'])>=5 && count($plan['delete'])*2>=count($local))$needsReview=true;
         if($mode==='preview'||($mode==='auto'&&$needsReview)){
             $db->rollback();$transaction=false;
-            return ['success'=>true,'preview'=>true,'requires_confirmation'=>$needsReview,'hash'=>$fingerprint,'summary'=>$summary,'plan'=>$mode==='preview'?$plan:null,'from'=>$first,'to'=>$until->modify('-1 day')->format('Y-m-d')];
+            if($needsReview)gf_tga_record($db,$family,'Conferma anteprima necessaria nella pagina Turni.',$notify);
+            return ['success'=>true,'status'=>gf_turni_google_status($db,$family),'preview'=>true,'requires_confirmation'=>$needsReview,'hash'=>$fingerprint,'summary'=>$summary,'plan'=>$mode==='preview'?$plan:null,'from'=>$first,'to'=>$until->modify('-1 day')->format('Y-m-d')];
         }
         if($mode==='confirm'&&(!is_string($hash)||!hash_equals($fingerprint,$hash)))throw new RuntimeException('Anteprima cambiata: ripetere la verifica');
         if(!in_array($mode,['confirm','auto'],true))throw new RuntimeException('Modalità non valida');
@@ -170,7 +172,13 @@ function gf_tg_run(mysqli $db,int $family,string $mode='auto',?string $hash=null
         }
         gf_tg_query($db,'INSERT INTO turni_google_state (id_famiglia,last_success_at,period_from,period_to,source_hash) VALUES (?,UTC_TIMESTAMP(),?,?,?) ON DUPLICATE KEY UPDATE last_success_at=VALUES(last_success_at),period_from=VALUES(period_from),period_to=VALUES(period_to),source_hash=VALUES(source_hash)','isss',[$family,$first,$end,$sourceHash])->close();
         $db->commit();$transaction=false;
+        gf_tga_clear($db,$family);
         return ['success'=>true,'summary'=>$summary,'status'=>gf_turni_google_status($db,$family)];
+    }catch(Throwable $e){
+        if($transaction){$db->rollback();$transaction=false;}
+        if($e->getMessage()!=='Anteprima cambiata: ripetere la verifica'&&$e->getMessage()!=='Modalità non valida')
+            gf_tga_record($db,$family,gf_tga_reason($e),$notify);
+        throw $e;
     }finally{
         if($transaction)$db->rollback();
         gf_tg_query($db,'SELECT RELEASE_LOCK(?)','s',[$lock])->close();

@@ -61,6 +61,8 @@ if($schema){
         do{if($result=$db->store_result())$result->free();}while($db->more_results()&&$db->next_result());
         $db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20261229_turni_google_variazioni.sql'));
         do{if($result=$db->store_result())$result->free();}while($db->more_results()&&$db->next_result());
+        $db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20261230_turni_google_avvisi_sync.sql'));
+        do{if($result=$db->store_result())$result->free();}while($db->more_results()&&$db->next_result());
         [$f,$u]=gf_tg_window();$day=$f->modify('+3 days')->format('Y-m-d');$day2=$f->modify('+4 days')->format('Y-m-d');
         $db->query("INSERT INTO turni_calendario (id_famiglia,data,id_tipo,ora_inizio,ora_fine,note,id_utenti_bambini) VALUES (1,'$day',1,'07:00','14:12','conserva','2'),(2,'$day',1,'07:00','14:12','altra famiglia','3')");
         $courseDay=$f->modify('+5 days')->format('Y-m-d');$courseEnd=$f->modify('+6 days')->format('Y-m-d');
@@ -89,7 +91,28 @@ if($schema){
         throws(fn()=>gf_tg_run($db,2,'auto',null,$reader));
         $before=gf_turni_google_status($db,1);
         throws(fn()=>gf_tg_run($db,1,'auto',null,fn()=>throw new RuntimeException('Google non disponibile')));
-        check(gf_turni_google_status($db,1)===$before,'Errore conserva stato');
+        $after=gf_turni_google_status($db,1);
+        check($after['last_success_at']===$before['last_success_at']&&$after['stale']&&$after['error'],'Errore conserva ultimo successo e segnala blocco');
+        check(!gf_tga_read($db,2),'Avvisi isolati per famiglia');
+        $sent=0;$notify=function($reason,$status)use(&$sent){$sent++;check(str_contains($reason,'Ferie'),'Motivo email');return true;};
+        $unknown=fn()=>throw new GfTgUnknownType('Ferie');
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,$notify));
+        check($sent===1&&str_contains(gf_turni_google_status($db,1)['error'],'Ferie'),'Prima email e motivo');
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,$notify));
+        check($sent===1,'Nessuna email duplicata');
+        $db->query("UPDATE turni_google_avvisi_sync SET ultimo_invio=UTC_TIMESTAMP()-INTERVAL 25 HOUR,ultimo_tentativo=UTC_TIMESTAMP()-INTERVAL 25 HOUR WHERE id_famiglia=1");
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,$notify));
+        check($sent===2,'Promemoria dopo 24 ore');
+        gf_tg_run($db,1,'auto',null,$reader,$notify);
+        check(!gf_tga_read($db,1)&&!gf_turni_google_status($db,1)['error'],'Successo cancella avviso');
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,fn()=>false));
+        check(!gf_tga_read($db,1)['ultimo_invio'],'SMTP fallito non segnato come inviato');
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,$notify));
+        check($sent===2,'Attesa retry SMTP');
+        $db->query("UPDATE turni_google_avvisi_sync SET ultimo_tentativo=UTC_TIMESTAMP()-INTERVAL 2 HOUR WHERE id_famiglia=1");
+        throws(fn()=>gf_tg_run($db,1,'auto',null,$unknown,$notify));
+        check($sent===3,'Retry SMTP riuscito');
+        gf_tg_run($db,1,'auto',null,$reader,$notify);
         $remote=[];$b=gf_tg_run($db,1,'auto',null,$reader);check($b['preview'],'Sorgente vuota protetta');
     }finally{unlink($file);}
 }

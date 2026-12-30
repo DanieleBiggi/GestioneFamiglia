@@ -430,6 +430,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if(label) label.textContent=status.label;
     document.getElementById('turniSyncLabel').textContent=status.stale?'Da aggiornare':'Ultimo aggiorn.';
     document.getElementById('turniSyncStatus')?.classList.toggle('stale',status.stale);
+    const warning=document.getElementById('turniSyncError');
+    if(warning){
+      document.getElementById('turniSyncErrorReason').textContent=status.error||'';
+      warning.classList.toggle('d-none',!status.error);
+      fitCalendar();
+    }
   }
   function fitCalendar(){
     if(!googleMode) return;
@@ -470,6 +476,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try{
       let data=await pullGoogle('auto');
       if(data.preview){
+        updateGoogleStatus(data.status);
         data=await pullGoogle('preview');
         const lines=[];
         for(const [name,rows] of Object.entries(data.plan)){
@@ -491,7 +498,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const eventsOk=await syncFamilyEvents(false);
       loadTurni(current.getFullYear(),current.getMonth());
       if(!eventsOk)alert('Turni aggiornati. Sincronizzazione eventi familiari non riuscita.');
-    }catch(error){alert(error.message||'Sincronizzazione non riuscita');}
+    }catch(error){alert(error.message||'Sincronizzazione non riuscita');loadTurni(current.getFullYear(),current.getMonth());}
     finally{button.disabled=false;button.removeAttribute('aria-busy');}
   });
 
