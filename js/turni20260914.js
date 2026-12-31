@@ -385,7 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const response = await fetch('ajax/turni_sync_google.php', {
         method:'POST',
-        headers:{'Content-Type':'application/json'},
+        headers:{'Content-Type':'application/json','X-CSRF-Token':TURNI_GOOGLE_CSRF},
         body:JSON.stringify({year:current.getFullYear(),month:current.getMonth()})
       });
 
@@ -494,12 +494,15 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       updateGoogleStatus(data.status);
       loadTurni(current.getFullYear(),current.getMonth());
-      // Preserve the existing manual family-events sync, never invoked by the shifts cron.
-      const eventsOk=await syncFamilyEvents(false);
-      loadTurni(current.getFullYear(),current.getMonth());
-      if(!eventsOk)alert('Turni aggiornati. Sincronizzazione eventi familiari non riuscita.');
-    }catch(error){alert(error.message||'Sincronizzazione non riuscita');loadTurni(current.getFullYear(),current.getMonth());}
-    finally{button.disabled=false;button.removeAttribute('aria-busy');}
+    }catch(error){alert(error.message||'Sincronizzazione turni non riuscita');}
+    finally{
+      // The family calendar is independent even if shifts fail or the preview is cancelled.
+      try{
+        const eventsOk=await syncFamilyEvents(false);
+        if(!eventsOk)alert('Sincronizzazione eventi familiari non riuscita.');
+        loadTurni(current.getFullYear(),current.getMonth());
+      }finally{button.disabled=false;button.removeAttribute('aria-busy');}
+    }
   });
 
   loadTurni(current.getFullYear(), current.getMonth());
