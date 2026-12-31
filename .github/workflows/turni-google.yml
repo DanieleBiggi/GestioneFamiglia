@@ -31,4 +31,4 @@ jobs:
           php -l includes/family_google_sync.php
           php -l tests/family_google_sync.php
           GF_TG_TEST_DB=turni_google_test php tests/family_google_sync.php
-          node --check js/turni20260914.js
+          node --check js/turni20261231.js
