@@ -274,7 +274,7 @@ $canManageTurni = has_permission($conn, 'table:turni_calendario', 'update');
   const TURNI_GOOGLE_CSRF = <?= json_encode($_SESSION['turni_google_csrf']) ?>;
   const TURNI_CAN_MANAGE = <?= $canManageTurni ? 'true' : 'false' ?>;
 </script>
-<script src="js/turni20260914.js?v=<?= hash_file('sha256',__DIR__.'/js/turni20260914.js') ?>"></script>
+<script src="js/turni20261231.js?v=<?= hash_file('sha256',__DIR__.'/js/turni20261231.js') ?>"></script>
 <?php if ($canInsertEvento): ?>
 <script src="js/eventi.js"></script>
 <?php endif; ?>
