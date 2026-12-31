@@ -137,11 +137,16 @@ function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day)
     }
     usort($today,fn($a,$b)=>strcmp($a['orario'],$b['orario']));
     if(!$periods&&array_filter($resolved['fasce_richieste'],fn($a)=>$a['giorno']===$date))$periods[]='Weekend';
-    $gaps=$resolved['fasce_non_confermate'];$next=$gaps[0]??null;
-    $warnings=$resolved['avvisi_assegnazioni'];
+    $display=gf_b_display_alerts($state,$resolved,$date,$end);
+    $gaps=array_values(array_filter($display['fasce'],fn($a)=>!$a['solo_sync']));$next=$gaps[0]??null;
+    $gapToday=(bool)array_filter($resolved['fasce_non_confermate'],fn($a)=>$a['giorno']===$date);
+    $warnings=$display['assegnazioni'];
+    $names=fn($a)=>implode(' e ',array_map(fn($id)=>$children[$id]??'Bambino',$a['id_bambini']));
+    foreach($warnings as &$warning)$warning['nome']=$names($warning);
+    unset($warning);
     require_once __DIR__.'/turni_google_variazioni.php';
     $changes=gf_tgv_read($db,$family,$date,$end,true);
     $status=$state['turni_google_status']??null;
-    if($next)$next['nome']=$children[$next['id_bambino']]??'Bambino';
-    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>$warnings,'gap_count'=>count($gaps),'variazioni'=>$changes,'sync_stale'=>!empty($status['stale'])];
+    if($next)$next['nome']=$names($next);
+    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>$warnings,'gap_count'=>count($gaps),'gap_today'=>$gapToday,'variazioni'=>$changes,'sync_stale'=>!empty($status['stale'])];
 }

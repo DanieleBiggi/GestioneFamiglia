@@ -131,6 +131,47 @@ function gf_b_resolved(array $state,string $from,string $to):array {
     usort($gaps,fn($a,$b)=>[$a['giorno'],$a['inizio'],$a['id_bambino']]<=>[$b['giorno'],$b['inizio'],$b['id_bambino']]);
     return ['coperture_automatiche'=>$auto,'fasce_non_confermate'=>$gaps,'avvisi_assegnazioni'=>$warnings,'fasce_richieste'=>$requiredOutput];
 }
+// Presentation only: keep the original coverage and assignment records intact.
+function gf_b_group_alerts(array $rows,array $fields):array {
+    $groups=[];
+    foreach($rows as $row){
+        $key=json_encode(array_map(fn($field)=>$row[$field]??null,$fields));
+        if(!isset($groups[$key])){
+            $groups[$key]=$row;
+            $groups[$key]['id_bambini']=[];
+        }
+        $child=(int)$row['id_bambino'];
+        if(!in_array($child,$groups[$key]['id_bambini'],true))$groups[$key]['id_bambini'][]=$child;
+    }
+    return array_values($groups);
+}
+
+function gf_b_display_alerts(array $state,array $resolved,string $from,string $to):array {
+    $gaps=$resolved['fasce_non_confermate'];$freshByDay=[];
+    $stale=!empty($state['turni_google_status']['stale']);
+    if($stale&&array_filter($gaps,fn($gap)=>$gap['motivo']==='disponibilita_non_verificata')){
+        // Only classify the cause: never use this hypothetical result as actual
+        // coverage. Missing shifts and dates outside the synced range still fail.
+        $hypothetical=$state;
+        $hypothetical['turni_google_status']['stale']=false;
+        foreach(gf_b_resolved($hypothetical,$from,$to)['fasce_non_confermate'] as $gap)
+            $freshByDay[$gap['giorno']][$gap['id_bambino']][]=$gap;
+    }
+    foreach($gaps as &$gap){
+        $gap['solo_sync']=$stale&&$gap['motivo']==='disponibilita_non_verificata';
+        if($gap['solo_sync'])foreach($freshByDay[$gap['giorno']][$gap['id_bambino']]??[] as $other){
+            if($gap['inizio']<$other['fine']&&$other['inizio']<$gap['fine']){
+                $gap['solo_sync']=false;break;
+            }
+        }
+    }
+    unset($gap);
+    return [
+        'fasce'=>gf_b_group_alerts($gaps,['giorno','inizio','fine','motivo','solo_sync']),
+        'assegnazioni'=>gf_b_group_alerts($resolved['avvisi_assegnazioni'],['giorno','inizio','fine','motivo','id_responsabile']),
+    ];
+}
+
 function gf_b_rule_ids($input,array $known):string {
     if(!is_array($input)||count($input)>100)throw new InvalidArgumentException('Tipi turno non validi');
     $ids=array_values(array_unique(array_map('gf_b_id',$input)));sort($ids);
