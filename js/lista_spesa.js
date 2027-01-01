@@ -11,17 +11,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     const i=el('i','bi bi-'+icon);i.setAttribute('aria-hidden','true');b.replaceChildren(i);
     return b;
   };
-  const weekToDate=value=>{
-    const [year,week]=(value||'').split('-W').map(Number);
-    if(!year||!week||week<1||week>53)return null;
-    const d=new Date(Date.UTC(year,0,4));d.setUTCDate(d.getUTCDate()-((d.getUTCDay()+6)%7)+(week-1)*7);
-    return d.toISOString().slice(0,10);
-  };
-  const dateToWeek=value=>{
-    const d=new Date(value+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+4-(d.getUTCDay()||7));
-    return d.getUTCFullYear()+'-W'+String(Math.ceil(((d-new Date(Date.UTC(d.getUTCFullYear(),0,1)))/86400000+1)/7)).padStart(2,'0');
-  };
-  const defaultWeek=()=>window.GestioneMenuWeek?.get()||new Date().toISOString().slice(0,10);
+  const {weekToDate,dateToWeek,get:defaultWeek}=window.GestioneMenuWeek;
   const selectedWeek=()=>weekToDate(weekInput?.value)||weekToDate(dateToWeek(defaultWeek()));
   async function json(url,options){
     const r=await fetch(url,options),data=await r.json();if(!r.ok||!data.success)throw Error(data.error||'Errore');return data;
