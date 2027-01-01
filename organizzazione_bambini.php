@@ -53,6 +53,11 @@ $end=$week->modify(isset($_GET['avvisi'])?'+60 days':'+6 days');
     <div id="bPeriods" class="mt-2"></div>
   </details>
   <div id="bStatus" role="status" class="small mb-2"></div>
+  <details id="bPushPanel" class="b-panel mb-2" hidden>
+    <summary><i class="bi bi-bell me-1" aria-hidden="true"></i>Notifiche sul telefono</summary>
+    <div class="d-flex flex-wrap gap-2 mt-2"><button type="button" class="btn btn-sm btn-outline-light" id="bPushOn">Attiva su questo dispositivo</button><button type="button" class="btn btn-sm btn-outline-light" id="bPushOff">Disattiva</button></div>
+    <div id="bPushStatus" role="status" class="small mt-1"></div>
+  </details>
   <?php if($manage): ?>
   <details class="b-panel mb-2" id="bManage">
     <summary><i class="bi bi-gear me-1" aria-hidden="true"></i>Gestisci pianificazione</summary>
@@ -75,6 +80,19 @@ $end=$week->modify(isset($_GET['avvisi'])?'+60 days':'+6 days');
         <fieldset class="mt-2"><legend class="fs-6">Giorni della settimana</legend><div id="bWeekdays" class="d-flex flex-wrap gap-2"></div></fieldset></div>
       </div>
       <button class="btn btn-primary mt-3" type="submit">Anteprima</button>
+    </form>
+  </details>
+  <details class="b-panel mt-2" id="bSchoolPanel" hidden>
+    <summary class="fw-semibold">Orari scolastici</summary>
+    <div id="bSchoolList" class="mt-2"></div>
+    <form id="bSchoolForm" class="mt-3 border-top pt-3">
+      <label for="bSchoolChild">Bambino</label><select class="form-select mb-2" id="bSchoolChild" required></select>
+      <div class="b-date-fields"><div><label for="bSchoolFrom">Valido dal</label><input type="date" id="bSchoolFrom" class="form-control" required></div><div><label for="bSchoolTo">Al</label><input type="date" id="bSchoolTo" class="form-control" required></div></div>
+      <fieldset class="mt-2"><legend class="fs-6">Giorni di scuola</legend><div class="d-flex flex-wrap gap-2" id="bSchoolDays"></div></fieldset>
+      <div class="b-date-fields mt-2"><div><label for="bSchoolStart">Ingresso</label><input id="bSchoolStart" type="time" class="form-control" required></div><div><label for="bSchoolEnd">Uscita</label><input id="bSchoolEnd" type="time" class="form-control" required></div></div>
+      <p class="small mt-2 mb-1">Verifica custodia prima e dopo la scuola dentro questa fascia. Le chiusure scolastiche registrate prevalgono sugli orari.</p>
+      <div class="b-date-fields"><div><label for="bSchoolCareFrom">Dalle</label><input id="bSchoolCareFrom" class="form-control" value="00:00" maxlength="5" required></div><div><label for="bSchoolCareTo">Alle</label><input id="bSchoolCareTo" class="form-control" value="24:00" maxlength="5" required></div></div>
+      <div class="d-flex gap-2 mt-3"><button type="submit" class="btn btn-primary">Anteprima</button><button type="button" class="btn btn-outline-light" id="bSchoolReset">Nuovo orario</button></div>
     </form>
   </details>
   <details class="b-panel mt-2" id="bAvailabilityPanel" hidden>

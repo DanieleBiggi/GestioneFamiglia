@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__.'/bambini_disponibilita.php';
+require_once __DIR__.'/bambini_scuola.php';
 // Modello locale: nessuna scrittura su turni, eventi o Google Calendar.
 function gf_b_date($v): string {
     if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)) throw new InvalidArgumentException('Data non valida');
@@ -46,7 +47,7 @@ function gf_b_state(mysqli $db,int $f,string $from,string $to): array {
     gf_b_days($from,$to);
     return gf_b_catalog($db,$f)+[
       'periodi'=>gf_b_rows($db,'SELECT id,id_bambino,titolo,dal,al,minuto_inizio,minuto_fine FROM bambini_periodi WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),
-      'assegnazioni'=>gf_b_rows($db,'SELECT id,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note FROM bambini_assegnazioni WHERE id_famiglia=? AND giorno BETWEEN ? AND ? ORDER BY giorno,minuto_inizio,id','iss',$f,$from,$to)]+gf_b_availability_state($db,$f,$from,$to);
+      'assegnazioni'=>gf_b_rows($db,'SELECT id,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note FROM bambini_assegnazioni WHERE id_famiglia=? AND giorno BETWEEN ? AND ? ORDER BY giorno,minuto_inizio,id','iss',$f,$from,$to)]+gf_b_availability_state($db,$f,$from,$to)+gf_bs_state($db,$f);
 }
 function gf_b_calendar(mysqli $db,int $f,string $from,string $to): array {
     gf_b_days($from,$to);
@@ -67,6 +68,7 @@ function gf_b_children(array $state,array $p): array {
 }
 function gf_b_normalize(array $p,array $state): array {
     $action=$p['azione']??null; $ops=[];
+    $school=gf_bs_normalize($p,$state);if($school!==null)return $school;
     $rules=gf_b_availability_normalize($p,$state);if($rules!==null)return $rules;
     if($action==='crea_bambino'){
         $name=gf_b_text($p['nome']??null,80,true);
@@ -128,13 +130,13 @@ function gf_b_preview(mysqli $db,int $f,array $p): array {
     $normalized=gf_b_normalize($p,$state);
     $result=isset($normalized['operazioni'])?$normalized:['operazioni'=>$normalized,'conflitti'=>[],'gia_presenti'=>0];
     $hash=hash('sha256',json_encode([$f,$from,$to,$state,$result],JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
-    $removed=[];foreach($result['operazioni'] as $op)if(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni'],true))foreach($state[$op['tipo']] as $r)if((int)$r['id']===$op['id'])$removed[]=$r;
+    $removed=[];foreach($result['operazioni'] as $op)if(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni','orari_scuola'],true))foreach($state[$op['tipo']] as $r)if((int)$r['id']===$op['id'])$removed[]=$r;
     // Simulate availability/assignment effects without persisting anything.
     $after=$state;
-    $mapping=['regola'=>'regole','eccezione'=>'eccezioni','assegnazione'=>'assegnazioni','periodo'=>'periodi'];
+    $mapping=['regola'=>'regole','eccezione'=>'eccezioni','assegnazione'=>'assegnazioni','periodo'=>'periodi','orario_scuola'=>'orari_scuola'];
     foreach($result['operazioni'] as $op){
         if(isset($mapping[$op['tipo']]))$after[$mapping[$op['tipo']]][]=$op+['id'=>null];
-        elseif(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni'],true))$after[$op['tipo']]=array_values(array_filter($after[$op['tipo']],fn($r)=>(int)$r['id']!==$op['id']));
+        elseif(in_array($op['tipo'],['assegnazioni','periodi','regole','eccezioni','orari_scuola'],true))$after[$op['tipo']]=array_values(array_filter($after[$op['tipo']],fn($r)=>(int)$r['id']!==$op['id']));
     }
     $resolved=gf_b_resolved($after,$from,$to);
     return $result+['expected_hash'=>$hash,'rimozioni'=>$removed,'salvabile'=>!$result['conflitti'],'avvisi_assegnazioni'=>$resolved['avvisi_assegnazioni'],'fasce_non_confermate_dopo'=>count($resolved['fasce_non_confermate'])];
@@ -151,6 +153,8 @@ function gf_b_apply(mysqli $db,int $f,array $p,?callable $claim=null): array {
       if($claim)$claim();
       foreach($preview['operazioni'] as $op){
         switch($op['tipo']){
+        case 'orario_scuola': gf_b_exec($db,'INSERT INTO bambini_orari_scuola (id_famiglia,id_bambino,dal,al,giorni_mask,minuto_inizio,minuto_fine,custodia_inizio,custodia_fine) VALUES (?,?,?,?,?,?,?,?,?)','iissiiiii',$f,$op['id_bambino'],$op['dal'],$op['al'],$op['giorni_mask'],$op['minuto_inizio'],$op['minuto_fine'],$op['custodia_inizio'],$op['custodia_fine']);break;
+        case 'orari_scuola': gf_b_exec($db,'DELETE FROM bambini_orari_scuola WHERE id_famiglia=? AND id=?','ii',$f,$op['id']);break;
         case 'bambino': gf_b_exec($db,'INSERT INTO bambini_profili (id_famiglia,nome) VALUES (?,?)','is',$f,$op['nome']);break;
         case 'periodo': gf_b_exec($db,'INSERT INTO bambini_periodi (id_famiglia,id_bambino,titolo,dal,al,minuto_inizio,minuto_fine) VALUES (?,?,?,?,?,?,?)','iisssii',$f,$op['id_bambino'],$op['titolo'],$op['dal'],$op['al'],$op['minuto_inizio'],$op['minuto_fine']);break;
         case 'assegnazione': gf_b_exec($db,'INSERT INTO bambini_assegnazioni (id_famiglia,id_bambino,id_responsabile,giorno,minuto_inizio,minuto_fine,stato,note) VALUES (?,?,?,?,?,?,?,?)','iiisiiss',$f,$op['id_bambino'],$op['id_responsabile'],$op['giorno'],$op['minuto_inizio'],$op['minuto_fine'],$op['stato'],$op['note']);break;

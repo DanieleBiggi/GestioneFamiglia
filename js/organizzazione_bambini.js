@@ -43,7 +43,7 @@
       const l=el('label',undefined,'d-inline-flex gap-1 me-3');const cb=el('input');cb.type='checkbox';cb.value=x.id;cb.checked=true;l.append(cb,document.createTextNode(x.nome));$('bChildren').append(l);
     });
     $('bWho').replaceChildren();state.responsabili.forEach(x=>{const o=el('option',x.nome);o.value=x.id;$('bWho').append(o);});
-    ruleCatalog();
+    ruleCatalog();schoolCatalog();
     if(!state.bambini.length){$('bAction').value='crea_bambino';formMode();}
   }
   const displayGaps=()=>state.avvisi_visualizzazione?.fasce||state.fasce_non_confermate;
@@ -62,6 +62,7 @@
       const auto=state.coperture_automatiche.filter(x=>x.giorno===d);
       const warnings=displayWarnings().filter(x=>x.giorno===d);
       const required=(state.fasce_richieste||[]).filter(x=>x.giorno===d);
+      const school=(state.fasce_scuola||[]).filter(x=>x.giorno===d);
       const changes=(state.variazioni_turni||[]).filter(x=>x.giorno===d);
       const needsCoverage=periods.length>0||required.length>0;
       const box=el('section',undefined,'card bg-dark text-white b-day mb-2 p-2');
@@ -84,7 +85,8 @@
       }
       box.append(heading);
       if(periods.length)box.append(el('div',[...new Set(periods.map(x=>x.titolo))].join(', '),'small opacity-75'));
-      if(!periods.length&&required.length)box.append(el('div','Weekend · copertura automatica','small opacity-75'));
+      if(!periods.length&&required.length)box.append(el('div',date(d).getUTCDay()===0||date(d).getUTCDay()===6?'Weekend · copertura automatica':'Orari scolastici · copertura fuori scuola','small opacity-75'));
+      school.forEach(a=>box.append(el('div','Scuola: '+bname(a.id_bambino)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'small opacity-75')));
       const fmtShifts=xs=>xs.length?xs.map(x=>x.descrizione+' '+String(x.ora_inizio||'').slice(0,5)+'–'+String(x.ora_fine||'').slice(0,5)).join(' / '):'Nessun turno';
       changes.forEach(c=>{
         const item=el('div',undefined,c.letto_il?'small opacity-75':'b-warning small mt-1');
@@ -123,9 +125,9 @@
     try{
       const data=await req({...p,dry_run:true});box.replaceChildren(el('h5','Anteprima'));
       box.append(el('p',data.operazioni.length+' operazioni · '+data.gia_presenti+' già presenti'));
-      function description(o){if(o.tipo==='regola')return who(o.id_responsabile)+' · '+(o.modalita==='fuori_turno'?'fuori turno':'ricorrente')+' · '+ruleDayText(o.giorni_mask)+' · '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine)+' · dal '+o.valida_dal;if(o.tipo==='eccezione')return who(o.id_responsabile)+' · '+o.disponibilita+' · '+o.dal+'–'+o.al+' · '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine);return o.tipo==='assegnazione'?o.giorno+' '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine)+' · '+bname(o.id_bambino)+' · '+who(o.id_responsabile):o.tipo==='periodo'?o.titolo+' · '+bname(o.id_bambino)+' · '+o.dal+'–'+o.al+' '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine):o.tipo==='bambino'?'Nuovo bambino: '+o.nome:'Rimozione ID '+o.id;}
+      function description(o){if(o.tipo==='orario_scuola')return schoolText(o);if(o.tipo==='regola')return who(o.id_responsabile)+' · '+(o.modalita==='fuori_turno'?'fuori turno':'ricorrente')+' · '+ruleDayText(o.giorni_mask)+' · '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine)+' · dal '+o.valida_dal;if(o.tipo==='eccezione')return who(o.id_responsabile)+' · '+o.disponibilita+' · '+o.dal+'–'+o.al+' · '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine);return o.tipo==='assegnazione'?o.giorno+' '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine)+' · '+bname(o.id_bambino)+' · '+who(o.id_responsabile):o.tipo==='periodo'?o.titolo+' · '+bname(o.id_bambino)+' · '+o.dal+'–'+o.al+' '+clock(o.minuto_inizio)+'–'+clock(o.minuto_fine):o.tipo==='bambino'?'Nuovo bambino: '+o.nome:'Rimozione ID '+o.id;}
       const list=el('details');list.append(el('summary','Dettagli operazioni'));data.operazioni.forEach(o=>list.append(el('div',description(o),'small')));box.append(list);
-      data.rimozioni.forEach(a=>{if(a.id_responsabile&&!a.id_bambino){box.append(el('div','Rimuove disponibilità: '+who(a.id_responsabile)+' · '+(a.valida_dal||a.dal)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'text-warning'));return;}box.append(el('div','Rimuove: '+(a.giorno||a.titolo)+' · '+bname(a.id_bambino)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'text-warning'));});
+      data.rimozioni.forEach(a=>{if(a.custodia_inizio!==undefined){box.append(el('div','Rimuove orario scolastico: '+schoolText(a),'text-warning'));return;}if(a.id_responsabile&&!a.id_bambino){box.append(el('div','Rimuove disponibilità: '+who(a.id_responsabile)+' · '+(a.valida_dal||a.dal)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'text-warning'));return;}box.append(el('div','Rimuove: '+(a.giorno||a.titolo)+' · '+bname(a.id_bambino)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'text-warning'));});
       (data.avvisi_assegnazioni||[]).forEach(a=>box.append(el('div','Verificare accordo: '+a.giorno+' · '+who(a.id_responsabile)+' '+a.inizio+'–'+a.fine,'text-warning')));
       box.append(el('p','Fasce da verificare dopo la modifica (nel periodo): '+data.fasce_non_confermate_dopo,'small'));
       data.conflitti.forEach(a=>box.append(el('div','Sovrapposizione: '+a.giorno+' '+bname(a.id_bambino)+' · '+who(a.id_responsabile)+' '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine),'text-warning')));
@@ -135,6 +137,23 @@
   }
   const dayLabels=['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
   function ruleDayText(mask){return dayLabels.filter((n,i)=>Number(mask)&(1<<i)).join(', ');}
+  function schoolText(a){return bname(a.id_bambino)+' · '+ruleDayText(a.giorni_mask)+' · '+clock(a.minuto_inizio)+'–'+clock(a.minuto_fine)+' · '+a.dal+'–'+a.al+' · verifica '+clock(a.custodia_inizio)+'–'+clock(a.custodia_fine);}
+  function schoolReset(){const form=$('bSchoolForm');form.reset();form.dataset.replace='';form.dataset.oldFrom='';form.dataset.oldTo='';$('bSchoolChild').disabled=false;$('bSchoolDays').querySelectorAll('input').forEach(x=>x.checked=true);}
+  function schoolCatalog(){
+    const panel=$('bSchoolPanel');panel.hidden=!state.scuola_configurabile;if(panel.hidden)return;
+    $('bSchoolChild').replaceChildren();state.bambini.forEach(x=>{const o=el('option',x.nome);o.value=x.id;$('bSchoolChild').append(o);});
+    const list=$('bSchoolList');list.replaceChildren();
+    if(!state.orari_scuola.length)list.append(el('p','Nessun orario scolastico configurato','small'));
+    state.orari_scuola.forEach(a=>{
+      const row=el('div',undefined,'border-bottom py-2 d-flex flex-wrap align-items-center gap-2');
+      row.append(el('span',schoolText(a),'small flex-grow-1'),iconBtn('Modifica orario','pencil',()=>{
+        schoolReset();const form=$('bSchoolForm');form.dataset.replace=a.id;form.dataset.oldFrom=a.dal;form.dataset.oldTo=a.al;
+        $('bSchoolChild').value=a.id_bambino;$('bSchoolChild').disabled=true;$('bSchoolFrom').value=a.dal;$('bSchoolTo').value=a.al;$('bSchoolStart').value=clock(a.minuto_inizio);$('bSchoolEnd').value=clock(a.minuto_fine);
+        $('bSchoolCareFrom').value=clock(a.custodia_inizio);$('bSchoolCareTo').value=clock(a.custodia_fine);$('bSchoolDays').querySelectorAll('input').forEach(x=>x.checked=!!(Number(a.giorni_mask)&(1<<(+x.value-1))));openPanel('bSchoolPanel');form.scrollIntoView();
+      }),iconBtn('Elimina orario','trash',()=>preview({azione:'elimina_orario_scuola',id:+a.id,dal:a.dal,al:a.al})));list.append(row);
+    });
+    schoolReset();
+  }
   function ruleMode(){const kind=$('bRuleKind').value;$('bShiftConfig').hidden=kind!=='fuori_turno';$('bExceptionConfig').hidden=kind!=='eccezione';$('bRuleToGroup').hidden=kind!=='eccezione';$('bRuleDaysGroup').hidden=kind==='eccezione';$('bRuleFromLabel').textContent=kind==='eccezione'?'Dal':'Valida dal';}
   function ruleReset(){
     $('bRuleForm').reset();$('bRuleForm').dataset.replace='';$('bRuleFrom').value=loadedRange?.[0]||from.value;$('bRuleTo').value=loadedRange?.[1]||to.value;
@@ -157,6 +176,13 @@
     ruleReset();
   }
   if(manage){
+    dayLabels.slice(0,5).forEach((n,i)=>{const c=el('input');c.type='checkbox';c.checked=true;c.value=i+1;const l=el('label',undefined,'d-flex gap-1');l.append(c,document.createTextNode(n));$('bSchoolDays').append(l);});
+    $('bSchoolReset').onclick=schoolReset;
+    $('bSchoolForm').onsubmit=e=>{e.preventDefault();if(!state)return;
+      const form=$('bSchoolForm'),a=$('bSchoolFrom').value,b=$('bSchoolTo').value,p={azione:'crea_orario_scuola',id_bambino:+$('bSchoolChild').value,dal:a,al:b,inizio:$('bSchoolStart').value,fine:$('bSchoolEnd').value,custodia_inizio:$('bSchoolCareFrom').value,custodia_fine:$('bSchoolCareTo').value,giorni_settimana:[...$('bSchoolDays').querySelectorAll('input:checked')].map(x=>+x.value)};
+      if(form.dataset.replace)Object.assign(p,{sostituisci_id:+form.dataset.replace,validita_dal:a,validita_al:b,dal:a<form.dataset.oldFrom?a:form.dataset.oldFrom,al:b>form.dataset.oldTo?b:form.dataset.oldTo});
+      preview(p);
+    };
     dayLabels.forEach((n,i)=>{const c=el('input');c.type='checkbox';c.checked=true;c.value=i+1;const l=el('label',undefined,'d-flex gap-1');l.append(c,document.createTextNode(n));$('bRuleDays').append(l);});
     $('bRuleKind').onchange=()=>{$('bRuleForm').dataset.replace='';ruleMode();};
     $('bRuleReset').onclick=ruleReset;
@@ -183,4 +209,37 @@
   $('bNext').onclick=()=>{from.value=add(to.value,1);to.value=add(from.value,6);load();};
   $('bCopy').onclick=async()=>{try{if(report)await navigator.clipboard.writeText(report);status.textContent='Riepilogo copiato';}catch(e){status.textContent='Copia non disponibile';}};
   load();
+  async function pushRequest(p){
+    const res=await fetch('ajax/bambini_push.php',p?{method:'POST',headers:{'Content-Type':'application/json','X-GF-CSRF':app.dataset.csrf},body:JSON.stringify(p)}:{cache:'no-store'});
+    const data=await res.json();if(!res.ok||!data.success)throw Error(data.error||'Errore notifiche');return data;
+  }
+  async function setupPush(){
+    if(!('serviceWorker' in navigator)||typeof PushManager==='undefined'||typeof Notification==='undefined')return;
+    const cfg=await pushRequest();if(!cfg.abilitato)return;
+    $('bPushPanel').hidden=false;
+    const output=$('bPushStatus'),on=$('bPushOn'),off=$('bPushOff');
+    const run=async fn=>{on.disabled=off.disabled=true;try{await fn();}catch(e){output.textContent=e.message;}finally{on.disabled=off.disabled=false;}};
+    const ready=()=>Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Service worker non pronto: ricaricare la pagina')),10000))]);
+    on.onclick=()=>run(async()=>{
+      if(await Notification.requestPermission()!=='granted')throw Error('Permesso notifiche non concesso');
+      const registration=await ready();
+      let sub=await registration.pushManager.getSubscription();
+      const b64=cfg.publicKey.replace(/-/g,'+').replace(/_/g,'/');
+      const key=Uint8Array.from(atob(b64.padEnd(Math.ceil(b64.length/4)*4,'=')),c=>c.charCodeAt(0));
+      if(sub?.options?.applicationServerKey){
+        const current=new Uint8Array(sub.options.applicationServerKey);
+        if(current.length!==key.length||!current.every((v,i)=>v===key[i]))throw Error('Chiave push cambiata: disattivare e riattivare le notifiche.');
+      }
+      if(!sub)sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+      await pushRequest({azione:'attiva',iscrizione:sub.toJSON()});
+      output.textContent='Notifiche attivate su questo dispositivo.';
+    });
+    off.onclick=()=>run(async()=>{
+      const registration=await ready();
+      const sub=await registration.pushManager.getSubscription();
+      if(sub){const result=await pushRequest({azione:'disattiva',iscrizione:sub.toJSON()});if(result.rimossa)await sub.unsubscribe();}
+      output.textContent='Notifiche disattivate per questa famiglia.';
+    });
+  }
+  setupPush().catch(()=>{});
 })();

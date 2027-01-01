@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__.'/../includes/organizzazione_bambini.php';
+require_once __DIR__.'/../includes/bambini_notifiche.php';
 function check($ok,string $msg):void{if(!$ok)throw new RuntimeException($msg);}
 function throws(callable $fn):void{try{$fn();}catch(InvalidArgumentException|RuntimeException $e){return;}throw new RuntimeException('Eccezione attesa');}
 $state=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[['id'=>11],['id'=>12]],'periodi'=>[],'assegnazioni'=>[]];
@@ -93,6 +94,35 @@ $warning=$example+['id_responsabile'=>11,'id_assegnazione'=>1];
 $other=array_replace($warning,['id_bambino'=>2,'id_assegnazione'=>2]);
 $groups=gf_b_group_alerts([$warning,$other,array_replace($other,['id_responsabile'=>12])],['giorno','inizio','fine','motivo','id_responsabile']);
 check(count($groups)===2&&$groups[0]['id_bambini']===[1,2],'Incompatibilita raggruppate solo per stesso responsabile');
+// Orari scolastici: only opted-in children/days, closures take precedence.
+$schoolDay='2026-12-30';
+$sc=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[],'periodi'=>[],'assegnazioni'=>[],'scuola_configurabile'=>true,'orari_scuola'=>[]];
+$schoolP=['azione'=>'crea_orario_scuola','id_bambino'=>1,'dal'=>$schoolDay,'al'=>'2027-06-30','giorni_settimana'=>[3],'inizio'=>'08:00','fine'=>'13:00','custodia_inizio'=>'07:00','custodia_fine'=>'20:00'];
+$schoolOp=gf_b_normalize($schoolP,$sc)[0];$sc['orari_scuola'][]=$schoolOp+['id'=>1];
+check(!gf_b_normalize($schoolP,$sc),'Orario duplicato idempotente');
+throws(fn()=>gf_b_normalize(array_replace($schoolP,['id_bambino'=>99]),$sc));
+throws(fn()=>gf_b_normalize(array_replace($schoolP,['fine'=>'14:00']),$sc));
+$replaceSchool=gf_b_normalize(array_replace($schoolP,['fine'=>'14:00','sostituisci_id'=>1]),$sc);check(count($replaceSchool)===2&&$replaceSchool[0]['tipo']==='orari_scuola'&&$replaceSchool[1]['minuto_fine']===840,'Modifica atomica orario');
+$sr=gf_b_resolved($sc,$schoolDay,$schoolDay);
+check(count($sr['fasce_non_confermate'])===2&&$sr['fasce_non_confermate'][0]['fine']==='08:00'&&$sr['fasce_non_confermate'][1]['inizio']==='13:00'&&count($sr['fasce_scuola'])===1,'Custodia solo fuori scuola per figlio configurato');
+check(!gf_b_resolved($sc,'2026-12-31','2026-12-31')['fasce_non_confermate'],'Giorno senza orario non inventato');
+$sc['periodi'][]=['id_bambino'=>1,'dal'=>$schoolDay,'al'=>$schoolDay,'minuto_inizio'=>0,'minuto_fine'=>1440];
+$sr=gf_b_resolved($sc,$schoolDay,$schoolDay);
+check(!$sr['fasce_scuola']&&count($sr['fasce_non_confermate'])===1&&$sr['fasce_non_confermate'][0]['fine']==='24:00','Chiusura scolastica prevale');
+$ns=$sc;$ns['bambini']=[['id'=>1,'nome'=>'Sofia'],['id'=>2,'nome'=>'Francesco']];
+$gap=['giorno'=>$schoolDay,'id_bambino'=>1,'inizio'=>'07:00','fine'=>'08:00','motivo'=>'da_organizzare'];
+$nr=['fasce_non_confermate'=>[$gap,array_replace($gap,['id_bambino'=>2]),array_replace($gap,['motivo'=>'disponibilita_non_verificata'])],'avvisi_assegnazioni'=>[]];
+$change=['id'=>77,'giorno'=>$schoolDay,'prima'=>[],'dopo'=>[['descrizione'=>'Matt','ora_inizio'=>'07:00','ora_fine'=>'13:45']],'letto_il'=>null];
+$notices=gf_bn_collect($ns,$nr,[$change],$schoolDay,$schoolDay);
+check(count($notices)===2&&strpos(array_values($notices)[0]['testo'],'Sofia e Francesco')!==false,'Notifiche: accorpa figli, esclude incertezza');
+$ns['turni_google_status']=['stale'=>true];
+check(count(gf_bn_collect($ns,$nr,[$change],$schoolDay,$schoolDay))===1,'Sync obsoleta: solo variazioni certe');
+check(!gf_bn_collect($ns,$nr,[array_replace($change,['letto_il'=>'2026-12-30'])],$schoolDay,$schoolDay),'Variazione già letta esclusa');
+$sub=['endpoint'=>'https://fcm.googleapis.com/fcm/send/example','keys'=>['p256dh'=>str_repeat('a',87),'auth'=>str_repeat('b',22)]];
+check(gf_bn_subscription($sub)===$sub,'Iscrizione browser valida');
+throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://127.0.0.1/push'])));
+throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://fcm.googleapis.com.evil.example/push'])));
+throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://fcm.googleapis.com:444/push'])));
 echo "Test modello bambini OK\n";
 
 if(!getenv('GF_B_TEST_DB'))exit;
@@ -150,4 +180,31 @@ $db->query("CREATE TABLE eventi_eventi2famiglie (id_evento INT,id_famiglia INT)"
 $db->query("INSERT INTO turni_calendario (id,data,id_famiglia,id_tipo,ora_inizio,ora_fine) VALUES (10,'2027-07-12',1,1,'00:00:00','00:00:00')");
 $calendar=gf_b_calendar($db,1,'2027-07-12','2027-07-12');
 check(count($calendar['turni'])===1&&$calendar['turni'][0]['colore_bg']==='#123456'&&$calendar['turni'][0]['colore_testo']==='#ffffff','Colori turno come calendario');
+$db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20270101_bambini_scuola.sql'));while($db->more_results())$db->next_result();
+$ids=array_column(gf_b_state($db,1,$base['dal'],$base['al'])['bambini'],'id');
+$schoolPayload=['azione'=>'crea_orario_scuola','id_bambino'=>(int)$ids[0],'dal'=>$base['dal'],'al'=>$base['al'],'giorni_settimana'=>[1,2,3,4,5],'inizio'=>'08:00','fine'=>'13:00','custodia_inizio'=>'07:00','custodia_fine'=>'20:00'];
+$pre=gf_b_preview($db,1,$schoolPayload);
+check(!gf_b_state($db,1,$base['dal'],$base['al'])['orari_scuola'],'Anteprima scuola non salva');
+$save($schoolPayload);
+$schoolState=gf_b_state($db,1,$base['dal'],$base['al']);
+check(count($schoolState['orari_scuola'])===1&&!gf_b_state($db,2,$base['dal'],$base['al'])['orari_scuola'],'Orari isolati per famiglia');
+$updatedSchool=array_replace($schoolPayload,['fine'=>'14:00','sostituisci_id'=>(int)$schoolState['orari_scuola'][0]['id']]);
+$save($updatedSchool);
+$schoolState=gf_b_state($db,1,$base['dal'],$base['al']);
+check(count($schoolState['orari_scuola'])===1&&(int)$schoolState['orari_scuola'][0]['minuto_fine']===840,'Modifica scuola persistita atomicamente');
+$remove=['azione'=>'elimina_orario_scuola','id'=>(int)$schoolState['orari_scuola'][0]['id'],'dal'=>$base['dal'],'al'=>$base['al']];
+throws(fn()=>gf_b_preview($db,2,$remove));
+$save($remove);
+check(!gf_b_state($db,1,$base['dal'],$base['al'])['orari_scuola'],'Rimozione scuola confermata');
+$db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20270101_bambini_notifiche.sql'));while($db->more_results())$db->next_result();
+check(gf_bn_ready($db),'Migrazione notifiche disponibile');
+$sent=0;$mock=function($batch)use(&$sent){$sent++;return true;};
+$target=hash('sha256','test-email');$otherTarget=hash('sha256','test-push');
+check(gf_bn_deliver($db,1,$target,$notices,$mock)===2&&$sent===1,'Digest email unico');
+check(gf_bn_deliver($db,1,$target,$notices,$mock)===0&&$sent===1,'Stesso destinatario nessun duplicato');
+check(gf_bn_deliver($db,1,$otherTarget,$notices,$mock)===2&&$sent===2,'Push separato da email');
+check(gf_bn_deliver($db,2,$target,$notices,$mock)===2&&$sent===3,'Notifiche isolate per famiglia');
+$retry=hash('sha256','retry');
+throws(fn()=>gf_bn_deliver($db,1,$retry,$notices,fn()=>false));
+check(gf_bn_deliver($db,1,$retry,$notices,$mock)===2&&$sent===4,'Errore invio riprovabile');
 echo "Test disponibilità automatica OK\n";
