@@ -123,6 +123,54 @@ check(gf_bn_subscription($sub)===$sub,'Iscrizione browser valida');
 throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://127.0.0.1/push'])));
 throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://fcm.googleapis.com.evil.example/push'])));
 throws(fn()=>gf_bn_subscription(array_replace($sub,['endpoint'=>'https://fcm.googleapis.com:444/push'])));
+// Monthly roster: 8 January is empty, but other January shifts are imported.
+$jan='2027-01-08';
+$monthly=['bambini'=>[['id'=>1],['id'=>2]],'responsabili'=>[['id'=>11],['id'=>12],['id'=>13]],
+    'regole'=>[$rule(11,'fissa',31,0,495),$rule(11,'fissa',31,1140,1440),$rule(12,'fuori_turno',127,0,1440)],
+    'eccezioni'=>[],'assegnazioni'=>[],'periodi'=>[],'scuola_configurabile'=>true,
+    'orari_scuola'=>array_map(fn($id)=>['id_bambino'=>$id,'dal'=>'2027-01-07','al'=>'2027-06-30','giorni_mask'=>31,'minuto_inizio'=>495,'minuto_fine'=>975,'custodia_inizio'=>0,'custodia_fine'=>1440],[1,2]),
+    'turni_google_status'=>['stale'=>false,'from'=>'2027-01-01','to'=>'2027-03-31'],
+    'mesi_turni_importati'=>['2027-01'],'turni_disponibilita'=>[]];
+$mr=gf_b_resolved($monthly,$jan,$jan);
+check(!$mr['fasce_non_confermate']&&count(array_filter($mr['coperture_automatiche'],fn($a)=>$a['id_responsabile']===12&&$a['minuto_inizio']===975&&$a['minuto_fine']===1140))===2,'8 gennaio: riposo nel mese importato, entrambi coperti');
+check(count(gf_b_resolved($monthly,'2027-02-08','2027-02-08')['fasce_non_confermate'])===2,'Mese vuoto non equivale a riposo');
+$oldStatus=$monthly['turni_google_status'];$monthly['turni_google_status']['stale']=true;
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Riposo non dedotto con sync obsoleta');
+$monthly['turni_google_status']=null;
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Modalità manuale prudente');
+$monthly['turni_google_status']=$oldStatus;$monthly['turni_google_status']['from']='2027-01-09';
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Fuori finestra prudente');
+$monthly['turni_google_status']=$oldStatus;
+$monthly['turni_disponibilita']=[['data'=>$jan,'id_tipo'=>1,'ora_inizio'=>null,'ora_fine'=>null]];
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Turno senza orario non equivale a riposo');
+$monthly['turni_disponibilita']=[['data'=>$jan,'id_tipo'=>99,'ora_inizio'=>null,'ora_fine'=>null]];
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Tipo ignoto non equivale a riposo');
+$monthly['turni_disponibilita']=[['data'=>'2027-01-07','id_tipo'=>1,'ora_inizio'=>'22:00','ora_fine'=>'17:00']];
+check(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'][0]['fine']==='17:00','Riposo non cancella coda turno notturno');
+$monthly['turni_disponibilita']=[];
+$monthly['eccezioni']=[['id_responsabile'=>12,'dal'=>$jan,'al'=>$jan,'minuto_inizio'=>975,'minuto_fine'=>1140,'disponibilita'=>'indisponibile']];
+check(count(gf_b_resolved($monthly,$jan,$jan)['fasce_non_confermate'])===2,'Indisponibilità esplicita prevale sul riposo');
+// Shift change: an exception for Titti is still registered; alert is advisory.
+$monthly['eccezioni']=[['id_responsabile'=>13,'dal'=>$jan,'al'=>$jan,'minuto_inizio'=>975,'minuto_fine'=>1140,'disponibilita'=>'disponibile']];
+$morning=['data'=>$jan,'id_tipo'=>1,'ora_inizio'=>'07:00','ora_fine'=>'13:45'];
+$afternoon=['data'=>$jan,'id_tipo'=>1,'ora_inizio'=>'13:30','ora_fine'=>'19:45'];
+$monthly['turni_disponibilita']=[$morning];
+$change=['id'=>90,'giorno'=>$jan,'prima'=>[$afternoon],'dopo'=>[$morning],'letto_il'=>null];
+$mr=gf_b_resolved($monthly,$jan,$jan);$reviews=gf_b_shift_reviews($monthly,$mr,[$change]);
+check(!$mr['fasce_non_confermate']&&count($reviews)===1&&$reviews[0]['id_responsabile']===13&&$reviews[0]['id_bambini']===[1,2]&&$reviews[0]['inizio']==='16:15'&&$reviews[0]['fine']==='19:00','Pome to Matt: copertura Titti da rivedere, non scoperta');
+check(!gf_b_shift_reviews($monthly,$mr,[array_replace($change,['letto_il'=>'2027-01-01'])]),'Presa visione chiude avviso');
+$monthly['assegnazioni']=[['id'=>91,'id_bambino'=>1,'id_responsabile'=>13,'giorno'=>$jan,'minuto_inizio'=>975,'minuto_fine'=>1140,'stato'=>'confermato']];
+$monthly['eccezioni']=[];
+$mr=gf_b_resolved($monthly,$jan,$jan);
+check(count(gf_b_shift_reviews($monthly,$mr,[$change]))===1&&count($monthly['assegnazioni'])===1&&!$mr['fasce_non_confermate'],'Accordo manuale resta confermato');
+$monthly['assegnazioni']=[];$monthly['turni_disponibilita']=[$afternoon];
+$mr=gf_b_resolved($monthly,$jan,$jan);
+check(count($mr['fasce_non_confermate'])===2&&!gf_b_shift_reviews($monthly,$mr,[array_replace($change,['prima'=>[$morning],'dopo'=>[$afternoon]])]),'Matt to Pome: effettiva scopertura, non avviso di accordo superfluo');
+$monthly['turni_disponibilita']=[];$mr=gf_b_resolved($monthly,$jan,$jan);
+$monthly['eccezioni']=[['id_responsabile'=>13,'dal'=>$jan,'al'=>$jan,'minuto_inizio'=>975,'minuto_fine'=>1140,'disponibilita'=>'disponibile']];
+check(count(gf_b_shift_reviews($monthly,$mr,[array_replace($change,['dopo'=>[]])]))===1,'Cancellazione turno: copertura da rivedere');
+$monthly['turni_google_status']['stale']=true;
+check(!gf_b_shift_reviews($monthly,$mr,[$change]),'Nessun avviso consultivo con sync obsoleta');
 echo "Test modello bambini OK\n";
 
 if(!getenv('GF_B_TEST_DB'))exit;
@@ -148,6 +196,8 @@ $save($base+['azione'=>'assegna','id_responsabile'=>12,'inizio'=>'18:00','fine'=
 $s=gf_b_state($db,1,$base['dal'],$base['al']);check(count($s['assegnazioni'])===56,'56 righe');
 $db->query("CREATE TABLE turni_calendario (id INT PRIMARY KEY,data DATE,id_famiglia INT)");
 $db->query("INSERT INTO turni_calendario VALUES (1,'2027-07-12',1)");
+check(gf_b_imported_months($db,1,'2027-07-14','2027-07-14')===['2027-07'],'Query mese intero anche su giorno vuoto');
+check(!gf_b_imported_months($db,2,'2027-07-14','2027-07-14'),'Mese importato isolato per famiglia');
 $db->query("DELETE FROM turni_calendario WHERE id_famiglia=1");
 check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===56,'Import turni non tocca assegnazioni');
 check(!gf_b_coverage($s,$base['dal'],$base['al']),'Coperto tutto');

@@ -145,8 +145,11 @@ function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day)
     foreach($warnings as &$warning)$warning['nome']=$names($warning);
     unset($warning);
     require_once __DIR__.'/turni_google_variazioni.php';
-    $changes=gf_tgv_read($db,$family,$date,$end,true);
+    $allChanges=gf_tgv_read($db,$family,gf_b_date_add($date,-1),gf_b_date_add($end,1),true);
+    $changes=array_values(array_filter($allChanges,fn($c)=>$c['giorno']>=$date&&$c['giorno']<=$end));
+    $reviews=gf_b_shift_reviews($state,$resolved,$allChanges);
+    foreach($reviews as &$review){$review['nome']=$names($review);$review['responsabile']=$adults[$review['id_responsabile']]??'Responsabile';}unset($review);
     $status=$state['turni_google_status']??null;
     if($next)$next['nome']=$names($next);
-    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>$warnings,'gap_count'=>count($gaps),'gap_today'=>$gapToday,'variazioni'=>$changes,'sync_stale'=>!empty($status['stale'])];
+    return ['oggi'=>$today,'periodi'=>array_unique($periods),'prossima'=>$next,'avvisi'=>$warnings,'gap_count'=>count($gaps),'gap_today'=>$gapToday,'variazioni'=>$changes,'coperture_da_rivedere'=>$reviews,'sync_stale'=>!empty($status['stale'])];
 }

@@ -74,11 +74,12 @@
         const prefix=m.solo_sync?'Disponibilità da verificare dopo la sincronizzazione: ':m.motivo==='orari_scuola_non_configurati'?'Verificare orari scuola e custodia: ':m.motivo==='disponibilita_non_verificata'?'Disponibilità da verificare: ':'Da organizzare: ';
         (m.solo_sync?syncAlerts:alerts).push(prefix+alertNames(m)+' '+m.inizio+'–'+m.fine);
       });
-      const detailAlerts=[...alerts,...syncAlerts];
+      const reviews=(state.avvisi_coperture_da_rivedere||[]).filter(x=>x.giorno===d).map(a=>'Copertura da rivedere: '+who(a.id_responsabile)+' · '+alertNames(a)+' '+a.inizio+'–'+a.fine+' (potrebbe non essere più necessaria)');
+      const detailAlerts=[...alerts,...syncAlerts,...reviews];
       const names=[...new Set([...rows.filter(a=>a.stato==='confermato'),...auto].map(a=>who(a.id_responsabile)))];
       const pending=rows.some(a=>a.stato==='da_confermare');
       if(rows.length||auto.length||needsCoverage||detailAlerts.length){
-        const issue=detailAlerts.length>0||pending;
+        const issue=alerts.length>0||syncAlerts.length>0||pending;
         const covered=needsCoverage&&!issue&&names.length>0;
         const badge=btn((issue?'Da verificare':covered?'Coperta':'Responsabili')+(names.length?' · '+names.join(', '):''),()=>showDayDetail(d,rows,auto,detailAlerts),'btn btn-sm b-coverage '+(issue?'btn-warning':covered?'btn-success':'btn-outline-light'));
         badge.title='Visualizza il dettaglio della copertura';heading.append(badge);
@@ -106,7 +107,7 @@
         box.append(shift);
       });
       events.forEach(x=>{const start=x.data_evento===d&&x.ora_evento?x.ora_evento.slice(0,5)+' · ':'';box.append(el('div',start+x.titolo,'small'));});
-      alerts.forEach(txt=>box.append(el('div',txt,'b-warning small mt-1')));
+      [...alerts,...reviews].forEach(txt=>box.append(el('div',txt,'b-warning small mt-1')));
       if(pending&&!alerts.length)box.append(el('div','Assegnazione da confermare','b-warning small mt-1'));
       lines.push(d,...rows.map(assignmentText),...auto.map(assignmentText),...detailAlerts);
       days.append(box);
