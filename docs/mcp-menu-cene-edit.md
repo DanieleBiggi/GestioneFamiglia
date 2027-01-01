@@ -3,8 +3,15 @@
 ## Endpoint e strumenti
 - REST: POST /api/v1/menu_cene_modifica.php con dry_run=true per anteprima, false dopo conferma.
 - REST lettura: GET /api/v1/menu_cene.php?week_start=YYYY-MM-DD, GET /api/v1/menu_cene_master.php.
-- MCP: leggi_menu_settimanale (esistente), leggi_menu_master_cene, anteprima_modifica_menu_cene e modifica_menu_cene.
+- MCP: leggi_menu_settimanale (esistente), leggi_menu_master_cene, anteprima_modifica_menu_cene, modifica_menu_cene, anteprima_generazione_menu_cene e genera_menu_cene.
 - L'API associa la famiglia esclusivamente al contesto autenticato del server: familyId, mai id_famiglia dal payload.
+
+## Generazione esplicita senza cambiare piatti
+La pagina web genera già automaticamente i giorni mancanti quando si apre una settimana. La lettura REST/MCP rimane senza effetti collaterali. Per ottenere lo stesso salvataggio senza alterare il menu utilizzare:
+- REST: POST /api/v1/menu_cene_modifica.php con `{"ambito":"settimana","week_start":"2027-01-04","operazioni":[],"genera":true,"dry_run":true}`. L'anteprima elenca giorni_da_generare (piatti e collegamenti), giorni_conservati, da_salvare e expected_hash. Dopo conferma inviare lo stesso payload con dry_run=false, expected_hash e X-GF-Request-Id univoco. Le operazioni vuote sono ammesse solo in questa modalità; la generazione del master è rifiutata.
+- MCP: `anteprima_generazione_menu_cene({week_start})`, poi `genera_menu_cene({week_start,expected_hash,confirm:true,request_id})` dopo consenso esplicito. La risposta indica giorni_generati. Se tutti i giorni sono già salvati, una nuova anteprima segnala da_salvare=false e nessuna riga viene aggiunta. Una richiesta duplicata o con hash superato è rifiutata secondo il contratto esistente.
+- I giorni esistenti, comprese note e riferimenti, rimangono invariati. I nuovi giorni mantengono gli ID del master; le associazioni spesa previste vengono agganciate solo se corrispondono esattamente. Prodotti, quantità e master non cambiano.
+- La navigazione web e Verifica menù usano lo stesso helper ISO basato sul 4 gennaio e su date civili UTC per non slittare tra anni o con l'ora legale.
 
 ## Due ambiti obbligatori
 - ambito=settimana e week_start=YYYY-MM-DD (lunedì): modifica unicamente menu_cene_settimanale per la famiglia e la settimana indicate. I cinque giorni sono salvati (inclusi quelli invariati e vuoti) così una visita successiva all'interfaccia non rigenera i giorni mancanti dal master.
@@ -54,5 +61,5 @@ Leggere, preparare anteprima, mostrare cambiamenti prima/dopo e distinguere chia
 Questa estensione NON elimina né riassegna automaticamente ingredienti già nella lista della spesa. Le associazioni storiche sono memorizzate nelle note nel formato "Piatto, Giorno", e potrebbero non corrispondere più al menu modificato. Dopo una modifica segnalare all'utente di verificare la lista, rieseguire la verifica menu e, se opportuno, usare gli strumenti di anteprima/aggiornamento delle associazioni già disponibili. Il master non aggiorna automaticamente né la spesa né le settimane materializzate.
 
 ## Deploy
-Caricare su Aruba insieme api/mcp.php, api/v1/menu_cene_modifica.php, api/v1/menu_cene_master.php e api/v1/menu_cene_edit_helper.php, dopo backup. Riavviare/aggiornare discovery MCP.
+Caricare su Aruba insieme api/mcp.php, api/v1/menu_cene_modifica.php, api/v1/menu_cene_master.php e api/v1/menu_cene_edit_helper.php, dopo backup. Per la correzione della navigazione pubblicare anche menu_cene.php, js/menu_week_shared.js, js/menu_cene.js, js/lista_spesa.js e js/verifica_menu_spesa.js. Riavviare/aggiornare discovery MCP.
 Prima del merge/deploy verificare lint PHP 8.3, test unitari, famiglia errata, settimana non lunedì, stato hash obsoleto, request_id duplicato, master JSON non scrivibile, concorrenza e l'assenza di modifiche alla lista spesa. Non usare dati di produzione per test distruttivi.
