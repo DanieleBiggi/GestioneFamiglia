@@ -474,7 +474,37 @@ def run():
     p=api("spesa_verifica.php",dict(payload,dry_run=True))
     assert api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"pr4-spesa-forecast-01")["success"]
     assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{planned_week}'")=="0"
-    request("ajax/get_menu_cene.php?week_start="+planned_week,family="family-a")
+    # The new explicit generation must attach the same forecast association
+    # without changing products, quantities or the relational master.
+    forecast=api("menu_cene.php?week_start="+planned_week)
+    master_before=api("menu_cene_master.php")
+    groceries_before=sql("SELECT * FROM lista_spesa ORDER BY id")
+    generation={"ambito":"settimana","week_start":planned_week,"operazioni":[],"genera":True}
+    preview=api("menu_cene_modifica.php",dict(generation,dry_run=True))["anteprima"]
+    assert preview["da_salvare"] and not preview["modificato"] and len(preview["giorni_da_generare"])==5
+    assert preview["giorni_conservati"]==[]
+    mcp_preview=mcp("anteprima_generazione_menu_cene",{"week_start":planned_week})["anteprima"]
+    assert mcp_preview==preview
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{planned_week}'")=="0"
+    denied=request("api/mcp.php",headers=api_headers,payload={"jsonrpc":"2.0","id":9,"method":"tools/call",
+        "params":{"name":"genera_menu_cene","arguments":{"week_start":planned_week,"expected_hash":preview["expected_hash"],"request_id":"generation-no-consent","confirm":False}}})
+    assert "error" in denied
+    assert not api("menu_cene_modifica.php",generation,"generation-no-hash",422)["success"]
+    generated=mcp("genera_menu_cene",{"week_start":planned_week,"expected_hash":preview["expected_hash"],
+        "confirm":True,"request_id":"generation-confirm-01"})
+    assert generated["aggiornato"] and len(generated["giorni_generati"])==5
+    saved=api("menu_cene.php?week_start="+planned_week)
+    assert all(r["origine"]=="salvato" for r in saved["items"])
+    assert [r["piatto"] for r in saved["items"]]==[r["piatto"] for r in forecast["items"]]
+    assert saved["collegamenti"]==forecast["collegamenti"]
+    assert api("menu_cene_master.php")==master_before
+    assert sql("SELECT * FROM lista_spesa ORDER BY id")==groceries_before
+    assert not api("menu_cene_modifica.php",dict(generation,expected_hash=preview["expected_hash"]),"generation-stale-01",409)["success"]
+    no_op=mcp("anteprima_generazione_menu_cene",{"week_start":planned_week})["anteprima"]
+    assert not no_op["da_salvare"] and len(no_op["giorni_conservati"])==5
+    result=mcp("genera_menu_cene",{"week_start":planned_week,"expected_hash":no_op["expected_hash"],"confirm":True,"request_id":"generation-no-op-01"})
+    assert not result["aggiornato"] and result["giorni_generati"]==[]
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{planned_week}'")=="5"
     row=next(i for i in api("spesa.php")["items"] if i["id"]==item)
     assert len(row["associazioni"])==3 and any(a["week_start"]==planned_week and a["id_menu_piatto"] is not None for a in row["associazioni"])
     payload={"ambito":"settimana","week_start":"2026-09-28","operazioni":[{"azione":"scambia","giorno":"Lunedì","altro_giorno":"Martedì"}]}
@@ -530,6 +560,29 @@ def run():
         assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),f"pr4-cleanup-000{idx}")["success"]
     assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: PR4 verifica, previsioni, condivisione, scambio, sostituzione, storico, rollback, isolamento REST/MCP")
+    # Materialize a partially saved week crossing the calendar year. A stale
+    # preview must not override a day saved in the meantime, even if its dish
+    # equals the forecast. A new preview leaves the existing text and note intact.
+    partial="2027-01-18"
+    generation={"ambito":"settimana","week_start":partial,"operazioni":[],"genera":True}
+    assert not api("menu_cene_modifica.php",dict(generation,week_start="2027-01-19",dry_run=True),status=422)["success"]
+    assert not api("menu_cene_modifica.php",{"ambito":"master","stagione":"Invernale","settimana_ciclo":2,"operazioni":[],"genera":True,"dry_run":True},status=422)["success"]
+    assert not api("menu_cene_modifica.php",dict(generation,operazioni=[{"azione":"sostituisci","giorno":"Lunedì","piatto":"Non generare"}],dry_run=True),status=422)["success"]
+    first=api("menu_cene_modifica.php",dict(generation,dry_run=True))["anteprima"]
+    assert len(first["giorni_da_generare"])==5
+    row_id=int(sql(f"INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,piatto,note) VALUES(101,'{partial}','Lunedì','Cena personalizzata','Nota da conservare'); SELECT LAST_INSERT_ID()"))
+    before=sql(f"SELECT * FROM menu_cene_settimanale WHERE id={row_id}")
+    other=sql(f"SELECT * FROM menu_cene_settimanale WHERE id_famiglia=202 AND week_start='{partial}'")
+    assert not api("menu_cene_modifica.php",dict(generation,expected_hash=first["expected_hash"]),"generation-part-stale",409)["success"]
+    preview=api("menu_cene_modifica.php",dict(generation,dry_run=True))["anteprima"]
+    assert preview["giorni_conservati"]==["Lunedì"] and len(preview["giorni_da_generare"])==4
+    result=api("menu_cene_modifica.php",dict(generation,expected_hash=preview["expected_hash"]),"generation-partial-01")
+    assert result["aggiornato"] and len(result["giorni_generati"])==4
+    assert sql(f"SELECT * FROM menu_cene_settimanale WHERE id={row_id}")==before
+    assert sql(f"SELECT * FROM menu_cene_settimanale WHERE id_famiglia=202 AND week_start='{partial}'")==other
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{partial}'")=="5"
+    assert not api("menu_cene_modifica.php",dict(generation,expected_hash=preview["expected_hash"]),"generation-partial-01",409)["success"]
+    print("OK: generazione REST/MCP, giorni mancanti, note, hash, associazioni e nessun duplicato")
     # Home: calendario familiare, turni, spesa e lettura del menù senza generazione.
     today=datetime.now(ZoneInfo("Europe/Rome")).date()
     yesterday=today-timedelta(days=1)
