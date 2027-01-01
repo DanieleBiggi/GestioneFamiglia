@@ -306,7 +306,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
           <?php endforeach; ?>
           <?php if (count($agenda) > 5): ?><p class="small mb-2">+<?= count($agenda) - 5 ?> altri impegni</p><?php endif; ?>
           <?php if ($agendaUnavailable): ?><p class="small mb-2">Alcuni impegni non disponibili.</p><?php endif; ?>
-          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'] || $childcare['avvisi'] || $childcare['variazioni'] || $childcare['sync_stale'])): ?>
+          <?php if ($childcare && ($childcare['oggi'] || $childcare['periodi'] || $childcare['prossima'] || $childcare['avvisi'] || $childcare['coperture_da_rivedere'] || $childcare['variazioni'] || $childcare['sync_stale'])): ?>
             <div class="border-top mt-2 pt-2">
               <h3 class="h6">Bambini</h3>
               <?php foreach($childcare['periodi'] as $period): ?><div class="small opacity-75"><?= htmlspecialchars($period,ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
@@ -325,6 +325,7 @@ $renderUtilityGrid = function () use ($firstUtilities, $hasAdditionalUtilities, 
                 <div class="small text-warning"><?= $gap['motivo']==='orari_scuola_non_configurati'?'Verificare orari scuola:':($gap['motivo']==='disponibilita_non_verificata'?'Disponibilità da verificare:':'Da organizzare:') ?> <?= htmlspecialchars(home_dashboard_short_date($gap['giorno']).' · '.$gap['nome'].' '.$gap['inizio'].'–'.$gap['fine'],ENT_QUOTES,'UTF-8') ?></div>
               <?php endif; ?>
               <?php if($childcare['gap_count']>1): ?><div class="small text-warning"><?= (int)$childcare['gap_count'] ?> fasce da verificare nei prossimi 60 giorni</div><?php endif; ?>
+              <?php foreach(array_slice($childcare['coperture_da_rivedere'],0,2) as $review): ?><div class="small text-warning">Copertura da rivedere: <?= htmlspecialchars(home_dashboard_short_date($review['giorno']).' · '.$review['responsabile'].' · '.$review['nome'].' '.$review['inizio'].'–'.$review['fine'],ENT_QUOTES,'UTF-8') ?></div><?php endforeach; ?>
               <?php if($childcare['variazioni']): ?><div class="small text-warning"><?= count($childcare['variazioni']) ?> variazioni turni da leggere</div><?php endif; ?>
               <?php if($childcare['sync_stale']&&!$shiftSyncError): ?><div class="small text-warning">Turni Google non aggiornati: aggiornare per verificare la copertura.</div><?php endif; ?>
               <a class="small home-dashboard-link" href="organizzazione_bambini.php?avvisi=1">Apri organizzazione bambini</a>

@@ -15,7 +15,9 @@ try {
         $from=gf_b_date($_GET['from']??null);$to=gf_b_date($_GET['to']??null);
         $state=gf_b_state($conn,$f,$from,$to);
         $resolved=gf_b_resolved($state,$from,$to);
-        b_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+$resolved+['avvisi_visualizzazione'=>gf_b_display_alerts($state,$resolved,$from,$to),'variazioni_turni'=>gf_tgv_read($conn,$f,$from,$to),'variazioni_disponibili'=>gf_tgv_ready($conn)]);
+        $changes=gf_tgv_read($conn,$f,gf_b_date_add($from,-1),gf_b_date_add($to,1));
+        $visible=array_values(array_filter($changes,fn($c)=>$c['giorno']>=$from&&$c['giorno']<=$to));
+        b_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+$resolved+['avvisi_visualizzazione'=>gf_b_display_alerts($state,$resolved,$from,$to),'avvisi_coperture_da_rivedere'=>gf_b_shift_reviews($state,$resolved,$changes),'variazioni_turni'=>$visible,'variazioni_disponibili'=>gf_tgv_ready($conn)]);
     }
     if($_SERVER['REQUEST_METHOD']!=='POST')b_reply(405,['success'=>false,'error'=>'Metodo non valido']);
     if(!has_permission($conn,'table:turni_calendario','update')||empty($_SESSION['bambini_csrf'])||!hash_equals($_SESSION['bambini_csrf'],$_SERVER['HTTP_X_GF_CSRF']??''))b_reply(403,['success'=>false,'error'=>'Accesso negato']);

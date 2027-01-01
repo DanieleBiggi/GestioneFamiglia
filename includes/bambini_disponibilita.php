@@ -19,6 +19,12 @@ function gf_b_shift_time($v):?int {
 }
 function gf_b_csv_ids($v):array {return $v===''?[]:array_map('intval',explode(',',(string)$v));}
 function gf_b_date_add(string $d,int $offset):string {return (new DateTimeImmutable($d,new DateTimeZone('Europe/Rome')))->modify(sprintf('%+d days',$offset))->format('Y-m-d');}
+// A view can be a single day; use whole months to identify published rosters.
+function gf_b_imported_months(mysqli $db,int $family,string $from,string $to):array {
+    $monthFrom=substr($from,0,7).'-01';
+    $monthTo=(new DateTimeImmutable($to))->modify('last day of this month')->format('Y-m-d');
+    return array_column(gf_b_rows($db,"SELECT DISTINCT DATE_FORMAT(data,'%Y-%m') AS mese FROM turni_calendario WHERE id_famiglia=? AND data BETWEEN ? AND ? ORDER BY mese",'iss',$family,$monthFrom,$monthTo),'mese');
+}
 function gf_b_availability_state(mysqli $db,int $f,string $from,string $to):array {
     // Rollout tollerante: prima della migrazione il piano storico rimane visibile.
     $tables=$db->query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('bambini_regole','bambini_eccezioni')")->fetch_all(MYSQLI_ASSOC);
@@ -29,10 +35,11 @@ function gf_b_availability_state(mysqli $db,int $f,string $from,string $to):arra
     require_once __DIR__.'/turni_google_config.php';
     $google=gf_turni_google_enabled($f)?gf_turni_google_status($db,$f):null;
     if($google)$google=array_intersect_key($google,array_flip(['stale','from','to']));
-    return ['turni_google_status'=>$google,'disponibilita_configurabile'=>true,'regole'=>$rules,'eccezioni'=>gf_b_rows($db,'SELECT id,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note FROM bambini_eccezioni WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),'tipi_turno'=>$types,'turni_disponibilita'=>$shifts];
+    $months=$google?gf_b_imported_months($db,$f,$from,$to):[];
+    return ['mesi_turni_importati'=>$months,'turni_google_status'=>$google,'disponibilita_configurabile'=>true,'regole'=>$rules,'eccezioni'=>gf_b_rows($db,'SELECT id,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note FROM bambini_eccezioni WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),'tipi_turno'=>$types,'turni_disponibilita'=>$shifts];
 }
-function gf_b_shift_day(array $r,array $shifts,string $day):array {
-    $work=gf_b_csv_ids($r['tipi_lavoro']);$rest=gf_b_csv_ids($r['tipi_riposo']);$known=false;$unknown=false;$busy=[];
+function gf_b_shift_day(array $r,array $shifts,string $day,bool $emptyIsRest=false):array {
+    $work=gf_b_csv_ids($r['tipi_lavoro']);$rest=gf_b_csv_ids($r['tipi_riposo']);$known=$emptyIsRest;$unknown=false;$busy=[];
     $dates=[gf_b_date_add($day,-1)=>-1440,$day=>0,gf_b_date_add($day,1)=>1440];
     foreach($shifts as $t){
         $d=$t['data'];if(!isset($dates[$d]))continue;
@@ -52,7 +59,12 @@ function gf_b_availability_day(array $state,string $day):array {
     $active=array_map('intval',array_column($state['responsabili'],'id'));$available=[];$blocked=[];$unknown=[];$shiftInfo=[];
     $weekday=(int)(new DateTimeImmutable($day))->format('N');
     foreach($state['regole']??[] as $r)if($r['modalita']==='fuori_turno'&&$r['valida_dal']<=$day&&in_array((int)$r['id_responsabile'],$active,true)){
-        $id=(int)$r['id_responsabile'];$info=gf_b_shift_day($r,$state['turni_disponibilita']??[],$day);$gs=$state['turni_google_status']??null;if($gs&&($gs['stale']||$day<($gs['from']??'9999-12-31')||$day>($gs['to']??'0000-01-01')))$info['noto']=false;$shiftInfo[$id]=$info;$blocked[$id]=$info['occupato'];
+        $id=(int)$r['id_responsabile'];$gs=$state['turni_google_status']??null;
+        $fresh=$gs&&!$gs['stale']&&$day>=($gs['from']??'9999-12-31')&&$day<=($gs['to']??'0000-01-01');
+        $emptyIsRest=$fresh&&in_array(substr($day,0,7),$state['mesi_turni_importati']??[],true);
+        $info=gf_b_shift_day($r,$state['turni_disponibilita']??[],$day,$emptyIsRest);
+        if($gs&&!$fresh)$info['noto']=false;
+        $shiftInfo[$id]=$info;$blocked[$id]=$info['occupato'];
     }
     foreach($state['regole']??[] as $r){
         $id=(int)$r['id_responsabile'];if(!in_array($id,$active,true)||$day<$r['valida_dal']||!((int)$r['giorni_mask'] & (1<<($weekday-1))))continue;
@@ -148,6 +160,49 @@ function gf_b_group_alerts(array $rows,array $fields):array {
         if(!in_array($child,$groups[$key]['id_bambini'],true))$groups[$key]['id_bambini'][]=$child;
     }
     return array_values($groups);
+}
+
+// Advisory only: identify commitments on time freed by an unread shift change.
+// Rebuild the previous shift baseline, retaining explicit absences and neighbouring
+// overnight shifts. Do not write, replace, or mark an agreement as uncovered.
+function gf_b_shift_reviews(array $state,array $resolved,array $changes):array {
+    if(empty($state['turni_google_status'])||!empty($state['turni_google_status']['stale']))return [];
+    $oldByDay=[];
+    foreach($changes as $c)if(empty($c['letto_il'])){
+        $d=$c['giorno'];
+        if(!isset($oldByDay[$d])||(int)$c['id']<(int)$oldByDay[$d]['id'])$oldByDay[$d]=$c;
+    }
+    if(!$oldByDay)return [];
+    $before=$state;
+    $before['turni_disponibilita']=array_values(array_filter($state['turni_disponibilita']??[],fn($t)=>!isset($oldByDay[$t['data']])));
+    foreach($oldByDay as $d=>$c)foreach($c['prima'] as $t)$before['turni_disponibilita'][]=array_merge($t,['data'=>$d]);
+    $required=[];
+    foreach($resolved['fasce_richieste'] as $r)$required[$r['giorno']][(int)$r['id_bambino']][]=[(int)$r['minuto_inizio'],(int)$r['minuto_fine']];
+    $reviews=[];
+    foreach($required as $day=>$children){
+        if($day<($state['turni_google_status']['from']??'9999-12-31')||$day>($state['turni_google_status']['to']??'0000-01-01'))continue;
+        if(!isset($oldByDay[$day])&&!isset($oldByDay[gf_b_date_add($day,-1)])&&!isset($oldByDay[gf_b_date_add($day,1)]))continue;
+        $now=gf_b_availability_day($state,$day);
+        $freed=[];$shiftAdults=[];
+        foreach($state['regole']??[] as $r)if($r['modalita']==='fuori_turno'&&$r['valida_dal']<=$day){
+            $id=(int)$r['id_responsabile'];$shiftAdults[$id]=true;
+            $old=gf_b_shift_day($r,$before['turni_disponibilita'],$day);
+            $freed=array_merge($freed,gf_b_intersect($old['occupato'],$now['disponibili'][$id]??[]));
+        }
+        if(!$freed)continue;
+        foreach($children as $child=>$ranges){
+            $candidates=[];
+            foreach($state['assegnazioni'] as $a)if($a['giorno']===$day&&(int)$a['id_bambino']===$child&&!isset($shiftAdults[(int)$a['id_responsabile']]))
+                $candidates[(int)$a['id_responsabile']][]=[(int)$a['minuto_inizio'],(int)$a['minuto_fine']];
+            foreach($state['eccezioni']??[] as $x)if($x['disponibilita']==='disponibile'&&$x['dal']<=$day&&$x['al']>=$day&&!isset($shiftAdults[(int)$x['id_responsabile']])){
+                $id=(int)$x['id_responsabile'];
+                foreach(gf_b_intersect([[(int)$x['minuto_inizio'],(int)$x['minuto_fine']]],$now['disponibili'][$id]??[]) as $range)$candidates[$id][]=$range;
+            }
+            foreach($candidates as $person=>$slots)foreach(gf_b_intersect(gf_b_intersect($slots,$ranges),$freed) as [$s,$e])
+                $reviews[]=['giorno'=>$day,'id_bambino'=>$child,'id_responsabile'=>$person,'inizio'=>gf_b_time($s),'fine'=>gf_b_time($e),'motivo'=>'copertura_da_rivedere'];
+        }
+    }
+    return gf_b_group_alerts($reviews,['giorno','id_responsabile','inizio','fine','motivo']);
 }
 
 function gf_b_display_alerts(array $state,array $resolved,string $from,string $to):array {
