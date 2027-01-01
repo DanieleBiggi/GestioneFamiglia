@@ -28,7 +28,7 @@ jobs:
       - name: Dipendenza Web Push (nessun invio)
         run: |
           composer install --working-dir=push --no-dev --prefer-dist --no-interaction
-          php tests/bambini_push_dependency.php
+          GF_B_PUSH_TEST=1 php tests/bambini_push_dependency.php
       - name: PHP lint e collaudo
         run: |
           for f in includes/bambini_scuola.php includes/bambini_notifiche.php includes/bambini_notifiche_push.php includes/turni_google_mail.php scripts/turni_google_cron.php ajax/bambini_push.php includes/bambini_disponibilita.php includes/organizzazione_bambini.php includes/home_dashboard.php index.php turni.php organizzazione_bambini.php ajax/organizzazione_bambini.php api/v1/organizzazione_bambini.php api/mcp.php tests/organizzazione_bambini.php; do php -l "$f" || exit 1; done

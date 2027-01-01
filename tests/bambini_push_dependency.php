@@ -1,5 +1,7 @@
 <?php
 declare(strict_types=1);
+// The generic PHP suite has no optional push vendor directory.
+if(getenv('GF_B_PUSH_TEST')!=='1')exit(0);
 // No external requests: verify package availability, VAPID key generation and subscription construction.
 require __DIR__.'/../push/vendor/autoload.php';
 $keys=\Minishlink\WebPush\VAPID::createVapidKeys();
