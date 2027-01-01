@@ -101,6 +101,12 @@ function mcp_tools(): array {
         mcp_tool('modifica_menu_cene', 'Modifica cene settimanali o menu master',
             'Salva modifiche SOLO dopo anteprima e consenso esplicito. payload identico all anteprima con expected_hash; conferma obbligatoria e request_id univoco. Specificare sempre ambito=settimana oppure master: le modifiche master sono permanenti. Non aggiorna automaticamente la lista spesa: ricontrollare associazioni ingredienti e menu.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
+        mcp_tool('anteprima_generazione_menu_cene', 'Anteprima generazione menù settimanale',
+            'NON salva. Mostra le cene mancanti da generare dal master per il lunedì indicato, i giorni già salvati da conservare e expected_hash. Non modifica il master o i prodotti della spesa. Chiedere conferma esplicita prima di generare.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$']],['week_start']), true),
+        mcp_tool('genera_menu_cene', 'Genera menù settimanale dal master',
+            'Solo dopo anteprima_generazione_menu_cene e consenso esplicito. Ripetere week_start e expected_hash; confirm=true e request_id univoco. Salva solo i giorni mancanti, conservando piatti, note e collegamenti dei giorni già salvati. Non modifica il master.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'],'expected_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],'confirm'=>$confirm,'request_id'=>$requestId],['week_start','expected_hash','confirm','request_id']), false),
         mcp_tool('leggi_catalogo_piatti', 'Leggi catalogo e ricettario',
             'Elenca piatti e ricette della famiglia, ID, stato e collegamenti. Nessuna modifica.',
             mcp_schema(), true),
@@ -266,7 +272,7 @@ $args = $params['arguments'] ?? [];
 if (!is_array($args)) mcp_failure($id,-32602,'Argomenti non validi');
 $allowed = array_column(mcp_tools(),'name');
 if (!in_array($name, $allowed, true)) mcp_failure($id,-32602,'Strumento non disponibile');
-$write = in_array($name,['modifica_organizzazione_bambini','modifica_spesa_relazionale','modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
+$write = in_array($name,['genera_menu_cene','modifica_organizzazione_bambini','modifica_spesa_relazionale','modifica_catalogo_menu','modifica_prodotto_spesa','crea_spesa','crea_vacanza','aggiungi_scenario','aggiorna_associazioni_spesa','aggiorna_scenario','aggiorna_scenari','modifica_date_vacanza','elimina_voce_scenario','modifica_menu_cene','modifica_movimento','modifica_collegamento_finanze'],true);
 if ($write && ($args['confirm'] ?? null) !== true) mcp_failure($id,-32602,'Conferma esplicita obbligatoria');
 if ($write && (!is_string($args['request_id'] ?? null) ||
     !preg_match('/^[A-Za-z0-9_-]{16,64}$/D', $args['request_id']))) mcp_failure($id,-32602,'request_id mancante o non valido');
@@ -274,6 +280,19 @@ if (in_array($name,['anteprima_organizzazione_bambini','modifica_organizzazione_
     (!is_array($args['payload'] ?? null) || array_is_list($args['payload']))) mcp_failure($id,-32602,'payload JSON non valido');
 
 try {
+    if (in_array($name,['anteprima_generazione_menu_cene','genera_menu_cene'],true)) {
+        $week=$args['week_start']??null;
+        if (!is_string($week)||!preg_match('/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/D',$week))
+            mcp_failure($id,-32602,'Specificare week_start lunedì YYYY-MM-DD');
+        // Costruzione server-side: i due strumenti non possono modificare piatti/master.
+        $args['payload']=['ambito'=>'settimana','week_start'=>$week,'operazioni'=>[],'genera'=>true];
+        if ($write) {
+            $expected=$args['expected_hash']??null;
+            if (!is_string($expected)||!preg_match('/^[a-f0-9]{64}$/D',$expected))
+                mcp_failure($id,-32602,'expected_hash mancante o non valido');
+            $args['payload']['expected_hash']=$expected;
+        }
+    }
     $file = in_array($name, ['leggi_lista_spesa','anteprima_spesa','crea_spesa'],true) ? 'spesa.php' : 'vacanze.php';
     if (in_array($name,['leggi_catalogo_piatti','anteprima_catalogo_menu','modifica_catalogo_menu'],true)) $file='menu_catalogo.php';
     if (in_array($name,['anteprima_spesa_relazionale','modifica_spesa_relazionale'],true)) $file='spesa_verifica.php';
@@ -302,7 +321,7 @@ try {
     if (in_array($name,['anteprima_eliminazione_voce_scenario','elimina_voce_scenario'],true)) {
         $file='vacanze_voci_elimina.php';
     }
-    if (in_array($name,['anteprima_modifica_menu_cene','modifica_menu_cene'],true)) {
+    if (in_array($name,['anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_generazione_menu_cene','genera_menu_cene'],true)) {
         $file='menu_cene_modifica.php';
     }
     if (in_array($name, ['cerca_movimenti','leggi_movimento'], true)) {
@@ -373,7 +392,7 @@ try {
             $file.='?'.http_build_query(['from'=>$from,'to'=>$to],'','&',PHP_QUERY_RFC3986);
         }
     }
-    $verb = in_array($name, ['anteprima_organizzazione_bambini','modifica_organizzazione_bambini','anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
+    $verb = in_array($name, ['anteprima_generazione_menu_cene','genera_menu_cene','anteprima_organizzazione_bambini','modifica_organizzazione_bambini','anteprima_spesa_relazionale','modifica_spesa_relazionale','anteprima_catalogo_menu','modifica_catalogo_menu','anteprima_modifica_spesa','modifica_prodotto_spesa','anteprima_spesa','crea_spesa','anteprima_vacanza','crea_vacanza','anteprima_aggiunta_scenario','aggiungi_scenario','anteprima_associazioni_spesa','aggiorna_associazioni_spesa','anteprima_aggiornamento_scenario','anteprima_aggiornamento_scenari','aggiorna_scenario','aggiorna_scenari','anteprima_modifica_date_vacanza','modifica_date_vacanza','anteprima_eliminazione_voce_scenario','elimina_voce_scenario','anteprima_modifica_menu_cene','modifica_menu_cene','anteprima_modifica_movimento','modifica_movimento','anteprima_collegamento_finanze','modifica_collegamento_finanze'],true) ? 'POST' : 'GET';
     if ($name === 'leggi_vacanza') {
         $vacId = filter_var($args['id_viaggio'] ?? null, FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
         if (!$vacId) mcp_failure($id,-32602,'ID vacanza non valido');

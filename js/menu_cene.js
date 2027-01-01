@@ -11,7 +11,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const promptModalEl = document.getElementById('promptModal');
   const promptTextarea = document.getElementById('generatedPrompt');
   const copyPromptBtn = document.getElementById('copyPromptBtn');
+  const weeks = window.GestioneMenuWeek;
   let lastPayload = null;
+  let loadSequence = 0;
   let pickers = [];
   const dishText = editForm?.querySelector('[name="piatto"]');
   function setupPickers(item) {
@@ -115,25 +117,36 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function refreshMenu() {
+  async function refreshMenu() {
+    const sequence = ++loadSequence;
     const weekStart = getSelectedWeekStart();
-    window.GestioneMenuWeek?.set(weekStart);
+    weeks.set(weekStart);
+    if (weekPicker) weekPicker.value = weeks.dateToWeek(weekStart);
+    lastPayload = null;
+    if (grid) grid.textContent = 'Caricamento menù…';
     const url = new URL('ajax/get_menu_cene.php', window.location.href);
-    if (weekStart) url.searchParams.set('week_start', weekStart);
-    fetch(url).then(r => r.json()).then(res => {
-      if (res.success) {
-        lastPayload = res;
-        render(res.items);
-        updateWeekInfo(res.week);
-      }
-    });
+    url.searchParams.set('week_start', weekStart);
+    try {
+      const response = await fetch(url);
+      const res = await response.json();
+      if (sequence !== loadSequence) return;
+      if (!response.ok || !res.success) throw new Error(res.error || 'Caricamento non riuscito');
+      if (res.week?.start !== weekStart) throw new Error('Il server ha restituito una settimana diversa da quella richiesta');
+      lastPayload = res;
+      render(res.items);
+      updateWeekInfo(res.week);
+    } catch (error) {
+      if (sequence !== loadSequence) return;
+      if (grid) grid.textContent = 'Impossibile caricare il menù: ' + error.message;
+    }
   }
 
   function updateWeekInfo(week) {
-    if (!weekInfo || !week) return;
-    const formatter = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit' });
-    weekInfo.textContent = `Settimana ${week.number} (${formatter.format(new Date(week.start))} - ${formatter.format(new Date(week.end))})`;
-    if (weekPicker) weekPicker.value = toWeekInputValue(new Date(week.start));
+    if (!week) return;
+    const formatter = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+    if (weekInfo) weekInfo.textContent = `Settimana ${week.number} (${formatter.format(new Date(week.start))} - ${formatter.format(new Date(week.end))})`;
+    if (weekPicker) weekPicker.value = weeks.dateToWeek(week.start);
+    weeks.set(week.start);
   }
 
   function formatTimeRange(start, end) {
@@ -144,48 +157,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getSelectedWeekStart() {
-    if (!weekPicker?.value) return formatDateForApi(startOfISOWeek(new Date()));
-    const parsed = weekInputToDate(weekPicker.value);
-    return parsed ? formatDateForApi(parsed) : formatDateForApi(startOfISOWeek(new Date()));
-  }
-
-  function weekInputToDate(value) {
-    const [yearStr, weekStr] = value.split('-W');
-    const year = Number(yearStr);
-    const week = Number(weekStr);
-    if (!year || !week) return null;
-    const simple = new Date(Date.UTC(year, 0, 1 + (week - 1) * 7));
-    const dayOfWeek = simple.getUTCDay() || 7;
-    const monday = new Date(simple);
-    monday.setUTCDate(simple.getUTCDate() - dayOfWeek + 1);
-    return monday;
-  }
-
-  function startOfISOWeek(date) {
-    const cloned = new Date(date);
-    const day = cloned.getDay();
-    const diff = (day === 0 ? -6 : 1) - day;
-    cloned.setDate(cloned.getDate() + diff);
-    cloned.setHours(0, 0, 0, 0);
-    return cloned;
-  }
-
-  function toWeekInputValue(date) {
-    const [year, week] = getISOWeek(date);
-    return `${year}-W${String(week).padStart(2, '0')}`;
-  }
-
-  function getISOWeek(date) {
-    const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-    const dayNum = d.getUTCDay() || 7;
-    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
-    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
-    const weekNum = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
-    return [d.getUTCFullYear(), weekNum];
-  }
-
-  function formatDateForApi(date) {
-    return date.toISOString().slice(0, 10);
+    return weeks.weekToDate(weekPicker?.value) || weeks.get();
   }
 
   function buildPrompt() {
@@ -193,7 +165,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const week = lastPayload.week;
     const nextWeek = lastPayload.nextWeek;
     const menuText = lastPayload.items.map(item => `${item.giorno.toLowerCase()}: ${item.piatto || 'nessun piatto indicato'}`).join(', ');
-    const formatter = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit' });
+    const formatter = new Intl.DateTimeFormat('it-IT', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
     const weekLabel = week ? `${week.number}ª settimana (${formatter.format(new Date(week.start))} - ${formatter.format(new Date(week.end))})` : '';
     const nextWeekLabel = nextWeek ? `${nextWeek.number}ª settimana (${formatter.format(new Date(nextWeek.start))} - ${formatter.format(new Date(nextWeek.end))})` : '';
     const turniRilevanti = [];
@@ -290,26 +262,17 @@ document.addEventListener('DOMContentLoaded', () => {
     } catch (_) { alert('Impossibile copiare il prompt negli appunti'); }
   });
   weekPicker?.addEventListener('change', refreshMenu);
-  prevWeekBtn?.addEventListener('click', () => {
-    const current = weekPicker?.value ? weekInputToDate(weekPicker.value) : startOfISOWeek(new Date());
-    if (!current || !weekPicker) return;
-    current.setUTCDate(current.getUTCDate() - 7);
-    weekPicker.value = toWeekInputValue(current);
+  function changeWeek(step) {
+    if (!weekPicker) return;
+    const target = weeks.shift(getSelectedWeekStart(), step);
+    if (!target) return;
+    weekPicker.value = weeks.dateToWeek(target);
     refreshMenu();
-  });
-  nextWeekBtn?.addEventListener('click', () => {
-    const current = weekPicker?.value ? weekInputToDate(weekPicker.value) : startOfISOWeek(new Date());
-    if (!current || !weekPicker) return;
-    current.setUTCDate(current.getUTCDate() + 7);
-    weekPicker.value = toWeekInputValue(current);
-    refreshMenu();
-  });
-  // Il browser può ripristinare automaticamente il valore del campo type="week".
-  // La settimana condivisa con Verifica menù deve sempre avere la precedenza.
-  if (weekPicker) {
-    const saved = window.GestioneMenuWeek?.get();
-    weekPicker.value = toWeekInputValue(saved ? new Date(saved + 'T12:00:00') : new Date());
   }
+  prevWeekBtn?.addEventListener('click', () => changeWeek(-1));
+  nextWeekBtn?.addEventListener('click', () => changeWeek(1));
+  // La settimana condivisa prevale sul valore ripristinato dal browser.
+  if (weekPicker) weekPicker.value = weeks.dateToWeek(weeks.get());
   refreshMenu();
 });
 

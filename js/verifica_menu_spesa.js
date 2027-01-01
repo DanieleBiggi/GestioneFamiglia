@@ -78,7 +78,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     section('Acquisti generici / senza associazioni',data.generici,false);
     section('Prodotti di altre settimane',data.altre_settimane,false);
   }
-  function change(step){const d=new Date(week()+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+step*7);picker.value=gf.dateToWeek(d.toISOString().slice(0,10));load();}
+  function change(step){const date=window.GestioneMenuWeek.shift(week(),step);if(!date)return;picker.value=gf.dateToWeek(date);load();}
   picker.onchange=load;
   document.getElementById('verificaPrevWeekBtn').onclick=()=>change(-1);
   document.getElementById('verificaNextWeekBtn').onclick=()=>change(1);

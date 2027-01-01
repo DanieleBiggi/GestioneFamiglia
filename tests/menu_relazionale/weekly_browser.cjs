@@ -63,6 +63,31 @@ const { chromium } = require('playwright');
     await save();
     const after=await page.evaluate(()=>fetch('ajax/get_menu_cene.php?week_start=2026-09-21').then(r=>r.json()));
     assert.deepEqual(after.items.find(r=>String(r.id)===rowId).collegamenti,[]);
-    console.log('OK: editor settimanale Chromium, catalogo, persistenza e testo libero');
+    // Regression: the arrows and week picker agree across ISO year rollover.
+    const chooseWeek=async(value,date)=>{
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>r.url().includes('get_menu_cene.php?week_start='+date)&&r.ok()),
+        page.locator('#weekPicker').fill(value)
+      ]);
+      assert.equal((await response.json()).week.start,date);
+      await page.locator('.menu-card').first().waitFor();
+      assert.equal(await page.locator('#weekPicker').inputValue(),value);
+    };
+    const clickWeek=async(button,value,date)=>{
+      const [response]=await Promise.all([
+        page.waitForResponse(r=>r.url().includes('get_menu_cene.php?week_start='+date)&&r.ok()),
+        page.locator(button).click()
+      ]);
+      assert.equal((await response.json()).week.start,date);
+      await page.locator('.menu-card').first().waitFor();
+      assert.equal(await page.locator('#weekPicker').inputValue(),value);
+      assert.equal(await page.evaluate(()=>localStorage.getItem('gestioneFamiglia.menuWeekStart')),date);
+    };
+    await chooseWeek('2026-W53','2026-12-28');
+    await clickWeek('#nextWeekBtn','2027-W01','2027-01-04');
+    await clickWeek('#nextWeekBtn','2027-W02','2027-01-11');
+    await clickWeek('#prevWeekBtn','2027-W01','2027-01-04');
+    await clickWeek('#prevWeekBtn','2026-W53','2026-12-28');
+    console.log('OK: editor settimanale Chromium, catalogo, persistenza, testo libero e cambio anno ISO');
   } finally { await browser.close(); }
 })().catch(err=>{console.error(err);process.exitCode=1;});
