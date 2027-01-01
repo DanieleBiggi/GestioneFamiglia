@@ -72,7 +72,11 @@ git ls-files -z '*.php' | "$php_bin" -r '
     }
 '
 node --check js/menu_cene_config.js
+node --check js/menu_week_shared.js
 node --check js/menu_cene.js
+TZ=Europe/Rome node tests/menu_relazionale/week_dates.cjs
+TZ=America/Los_Angeles node tests/menu_relazionale/week_dates.cjs
+TZ=UTC node tests/menu_relazionale/week_dates.cjs
 node --check js/lista_spesa.js
 node --check js/verifica_menu_spesa.js
 node --check js/menu_autocomplete.js
