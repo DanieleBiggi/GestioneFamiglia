@@ -19,7 +19,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker
-        .register('/Gestionale25/service-worker.js?ver=network', { scope: '/Gestionale25/' })
+        .register('/Gestionale25/service-worker.js?ver=20270101-bambini', { scope: '/Gestionale25/' })
         .catch(console.error);
     });
   }

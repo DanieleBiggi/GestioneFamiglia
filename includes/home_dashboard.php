@@ -136,7 +136,7 @@ function home_dashboard_childcare(mysqli $db,int $family,DateTimeImmutable $day)
             'orario'=>gf_b_time((int)$a['minuto_inizio']).'–'.gf_b_time((int)$a['minuto_fine']),'stato'=>'automatico'];
     }
     usort($today,fn($a,$b)=>strcmp($a['orario'],$b['orario']));
-    if(!$periods&&array_filter($resolved['fasce_richieste'],fn($a)=>$a['giorno']===$date))$periods[]='Weekend';
+    if(!$periods&&array_filter($resolved['fasce_richieste'],fn($a)=>$a['giorno']===$date))$periods[]=(int)$day->format('N')>=6?'Weekend':'Orari scolastici';
     $display=gf_b_display_alerts($state,$resolved,$date,$end);
     $gaps=array_values(array_filter($display['fasce'],fn($a)=>!$a['solo_sync']));$next=$gaps[0]??null;
     $gapToday=(bool)array_filter($resolved['fasce_non_confermate'],fn($a)=>$a['giorno']===$date);

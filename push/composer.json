@@ -1,0 +1,11 @@
+{
+  "name": "danielebiggi/gestione-famiglia-push",
+  "description": "Dipendenza opzionale notifiche Web Push",
+  "require": {
+    "php": ">=8.2",
+    "minishlink/web-push": "^10.0"
+  },
+  "config": {
+    "sort-packages": true
+  }
+}

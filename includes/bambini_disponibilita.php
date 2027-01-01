@@ -70,11 +70,15 @@ function gf_b_availability_day(array $state,string $day):array {
     ksort($available);return ['disponibili'=>$available,'indisponibili'=>$blocked,'non_verificati'=>$unknown];
 }
 function gf_b_resolved(array $state,string $from,string $to):array {
-    $auto=[];$gaps=[];$warnings=[];$requiredOutput=[];$active=array_map('intval',array_column($state['responsabili'],'id'));$byDay=[];
+    $auto=[];$gaps=[];$warnings=[];$requiredOutput=[];$schoolOutput=[];$active=array_map('intval',array_column($state['responsabili'],'id'));$byDay=[];
     foreach($state['assegnazioni'] as $a)$byDay[$a['giorno']][(int)$a['id_bambino']][]=$a;
     foreach(gf_b_days($from,$to) as $day){
         $avail=gf_b_availability_day($state,$day);$required=[];
         foreach($state['periodi'] as $p)if($p['dal']<=$day&&$p['al']>=$day)$required[(int)$p['id_bambino']][]=[(int)$p['minuto_inizio'],(int)$p['minuto_fine']];
+        $school=gf_bs_day($state,$day,$required);
+        foreach($school['custodia'] as $child=>$ranges)foreach($ranges as $range)$required[$child][]=$range;
+        foreach($school['scuola'] as $child=>$ranges)foreach($ranges as [$s,$e])
+            $schoolOutput[]=['giorno'=>$day,'id_bambino'=>$child,'minuto_inizio'=>$s,'minuto_fine'=>$e];
         // Weekend coverage is opt-in via an active ordinary availability rule.
         // On school days without a configured period, an explicit absence only
         // produces potential gaps: school attendance/times are not known.
@@ -93,7 +97,7 @@ function gf_b_resolved(array $state,string $from,string $to):array {
         if(!$weekend&&$potential)foreach($state['bambini'] as $b){
             $child=(int)$b['id'];
             // Configured explicit periods define the supervision window for that child.
-            if(empty($definite[$child]))$required[$child]=$potential;
+            if(empty($definite[$child])&&!isset($school['scuola'][$child]))$required[$child]=$potential;
         }
         foreach($definite as $child=>$ranges)foreach(gf_b_intervals($ranges) as [$s,$e])
             $requiredOutput[]=['giorno'=>$day,'id_bambino'=>$child,'minuto_inizio'=>$s,'minuto_fine'=>$e];
@@ -129,7 +133,7 @@ function gf_b_resolved(array $state,string $from,string $to):array {
         }
     }
     usort($gaps,fn($a,$b)=>[$a['giorno'],$a['inizio'],$a['id_bambino']]<=>[$b['giorno'],$b['inizio'],$b['id_bambino']]);
-    return ['coperture_automatiche'=>$auto,'fasce_non_confermate'=>$gaps,'avvisi_assegnazioni'=>$warnings,'fasce_richieste'=>$requiredOutput];
+    return ['coperture_automatiche'=>$auto,'fasce_non_confermate'=>$gaps,'avvisi_assegnazioni'=>$warnings,'fasce_richieste'=>$requiredOutput,'fasce_scuola'=>$schoolOutput];
 }
 // Presentation only: keep the original coverage and assignment records intact.
 function gf_b_group_alerts(array $rows,array $fields):array {
