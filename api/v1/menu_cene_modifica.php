@@ -47,6 +47,12 @@ try {
     if (!in_array($scope,['settimana','master'],true)) api_error(422,'Specificare ambito settimana oppure master');
     $actions=$body['operazioni']??null;
     if (!is_array($actions)) api_error(422,'operazioni deve essere un elenco');
+    // La generazione esplicita completa soltanto le righe mancanti dal master.
+    if (array_key_exists('genera',$body) && !is_bool($body['genera']))
+        api_error(422,'genera deve essere booleano');
+    $generate=($body['genera']??false)===true;
+    if ($generate && ($scope!=='settimana' || $actions!==[]))
+        api_error(422,'La generazione richiede ambito settimana e operazioni vuote');
     $dry=($body['dry_run']??false)===true;
     if (!$dry) {
         $requestId=api_request_id();
@@ -98,17 +104,19 @@ try {
             $operation['piatto']=$catalog[$dishId];
         }
         unset($operation);
-        $after=gf_menu_change($before,$actions,$scope==='master');
-        $swapMoves=$scope==='settimana'?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions):[];
+        $after=$generate?$before:gf_menu_change($before,$actions,$scope==='master');
+        $swapMoves=$scope==='settimana'&&!$generate?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions):[];
         $snapshot['spesa_scambi']=$swapMoves;
         $snapshot['operazioni']=$actions;
+        // La preview di generazione non è intercambiabile con una modifica.
+        if ($generate) $snapshot['genera']=true;
         $hash=gf_menu_hash($snapshot);
         if (!$dry && !hash_equals($hash,$expected)) {
             $conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');
         }
         $diff=gf_menu_diff($before,$after);
         if($scope==='settimana') {
-            $afterLinks=gf_menu_change_links($before,$state['links'],$actions);
+            $afterLinks=$generate?$state['links']:gf_menu_change_links($before,$state['links'],$actions);
             foreach(GF_MENU_DAYS as $day) {
                 if($before[$day]===$after[$day] && $state['links'][$day]!==$afterLinks[$day])
                     $diff[]=['giorno'=>$day,'prima'=>gf_menu_format($before[$day]),'dopo'=>gf_menu_format($after[$day]),
@@ -122,13 +130,29 @@ try {
             'avviso_spesa'=>'I prodotti e le quantità non vengono modificati. I riferimenti rimossi restano da rivedere; negli scambi espliciti le associazioni seguono il piatto quando univoche.',
             'associazioni_in_scambio'=>$swapMoves,
             'avviso_master'=>$scope==='master'?'Questa modifica influenza le future previsioni del ciclo; non sovrascrive settimane gia salvate.':null];
+        $missing=[];
+        if ($generate) {
+            $preserved=[];
+            foreach (GF_MENU_DAYS as $day) {
+                if (isset($state['righe'][$day])) {
+                    $preserved[]=$day;
+                } else {
+                    $missing[]=['giorno'=>$day,'piatto'=>gf_menu_format($after[$day]),'collegamenti'=>$afterLinks[$day]??[]];
+                }
+            }
+            $report['generazione']=true;
+            $report['giorni_da_generare']=$missing;
+            $report['giorni_conservati']=$preserved;
+            $report['da_salvare']=count($missing)>0;
+            $report['avviso_spesa']='Nei giorni generati le associazioni previste vengono collegate solo al piatto corrispondente; prodotti e quantità restano invariati.';
+        }
         if ($dry) {
             $conn->rollback();
             api_reply(200,['success'=>true,'dry_run'=>true,'anteprima'=>$report]);
         }
         // Chiave univoca gia presente in api_v1_richieste.
         api_claim_request($conn,(int)$familyId,'menu_cene',$requestId);
-        if ($diff||$swapMoves) {
+        if ($diff||$swapMoves||$missing) {
             if ($scope==='settimana') {
                 $week=$start->format('Y-m-d');
                 $insert = $conn->prepare('INSERT INTO menu_cene_settimanale (id_famiglia,week_start,giorno,piatto) VALUES (?,?,?,?)');
@@ -141,7 +165,7 @@ try {
                         $insert->bind_param('isss', $familyId, $week, $day, $dish);
                         $insert->execute();
                         menu_week_write_links($conn,(int)$familyId,(int)$conn->insert_id,$afterLinks[$day]??[]);
-                    } elseif ($after[$day] !== $before[$day] || $afterLinks[$day] !== $state['links'][$day]) {
+                    } elseif (!$generate && ($after[$day] !== $before[$day] || $afterLinks[$day] !== $state['links'][$day])) {
                         $rowId = (int)$state['righe'][$day]['id'];
                         if($after[$day]===$before[$day]) $dish=(string)$state['righe'][$day]['piatto'];
                         $update->bind_param('sii', $dish, $familyId, $rowId);
@@ -151,7 +175,7 @@ try {
                 }
                 $insert->close();
                 $update->close();
-                spesa_apply_swaps($conn,(int)$familyId,$week,$swapMoves);
+                if (!$generate) spesa_apply_swaps($conn,(int)$familyId,$week,$swapMoves);
             } else {
                 $config['stagioni'][$season][$cycle]=$after;
                 if (menu_rel_read($conn,(int)$familyId,true) === null) {
@@ -162,7 +186,9 @@ try {
             }
         }
         $conn->commit();
-        api_reply(200,['success'=>true,'aggiornato'=>count($diff)>0||count($swapMoves)>0,'risultato'=>$report]);
+        $result=['success'=>true,'aggiornato'=>count($diff)>0||count($swapMoves)>0||count($missing)>0,'risultato'=>$report];
+        if ($generate) $result['giorni_generati']=array_column($missing,'giorno');
+        api_reply(200,$result);
     } catch (Throwable $e) {
         $conn->rollback();
         throw $e;
