@@ -3,11 +3,13 @@ declare(strict_types=1);
 
 /** Funzioni pure per modificare i piatti; nessuna scrittura nel database o su file. */
 const GF_MENU_DAYS = ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì'];
+const GF_MENU_ALL_DAYS = ['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
+const GF_MENU_MEALS = ['colazione','pranzo','cena'];
 // Normalizza etichette accentate, senza accento e mojibake storici.
 // Non altera le righe del database; serve anche per la lettura web.
 function gf_menu_normalize_day(string $value): ?string {
     $value = trim($value);
-    $ascii = ['lunedi'=>'Lunedì','martedi'=>'Martedì','mercoledi'=>'Mercoledì','giovedi'=>'Giovedì','venerdi'=>'Venerdì'];
+    $ascii = ['lunedi'=>'Lunedì','martedi'=>'Martedì','mercoledi'=>'Mercoledì','giovedi'=>'Giovedì','venerdi'=>'Venerdì','sabato'=>'Sabato','domenica'=>'Domenica'];
     $key = mb_strtolower($value, 'UTF-8');
     $key = str_replace(['ì','ã¬','ãƒâ¬'], 'i', $key);
     return $ascii[$key] ?? null;
@@ -21,21 +23,21 @@ function gf_menu_format(array $parts): string {
     $dinner=trim($parts['cena']??'');$side=trim($parts['contorno']??'');
     return $side!=='' ? $dinner."\n".$side : $dinner;
 }
-function gf_menu_change(array $days,array $actions,bool $master): array {
+function gf_menu_change(array $days,array $actions,bool $master,array $allowedDays=GF_MENU_DAYS): array {
     if (!array_is_list($actions) || count($actions)<1 || count($actions)>30)
         throw new InvalidArgumentException('Sono richieste da 1 a 30 operazioni');
     $updated=$days;
     foreach ($actions as $action) {
         if (!is_array($action)||array_is_list($action)) throw new InvalidArgumentException('Operazione non valida');
         $type=$action['azione']??null;$day=$action['giorno']??null;
-        if (!in_array($day,GF_MENU_DAYS,true)||!in_array($type,['sostituisci','aggiungi','elimina','scambia'],true))
+        if (!in_array($day,$allowedDays,true)||!in_array($type,['sostituisci','aggiungi','elimina','scambia'],true))
             throw new InvalidArgumentException('Giorno o azione non validi');
         $part=$action['parte']??null;
         if ($part!==null&&!in_array($part,['cena','contorno'],true))
             throw new InvalidArgumentException('parte deve essere cena o contorno');
         if ($type==='scambia') {
             $second=$action['altro_giorno']??null;
-            if (!in_array($second,GF_MENU_DAYS,true)||$second===$day)
+            if (!in_array($second,$allowedDays,true)||$second===$day)
                 throw new InvalidArgumentException('Indicare un secondo giorno diverso');
             if ($part===null) {
                 [$updated[$day],$updated[$second]]=[$updated[$second],$updated[$day]];
@@ -80,7 +82,7 @@ function gf_menu_change(array $days,array $actions,bool $master): array {
         if (mb_strlen((string)$updated[$day][$part],'UTF-8')>500)
             throw new InvalidArgumentException('Descrizione troppo lunga');
     }
-    foreach(GF_MENU_DAYS as $day) {
+    foreach($allowedDays as $day) {
         if (!isset($updated[$day])||!is_array($updated[$day])) throw new InvalidArgumentException('Giorno mancante');
         foreach(['cena','contorno'] as $part) {
             if (!is_string($updated[$day][$part]??null)||mb_strlen($updated[$day][$part],'UTF-8')>500)
@@ -91,9 +93,9 @@ function gf_menu_change(array $days,array $actions,bool $master): array {
     }
     return $updated;
 }
-function gf_menu_diff(array $before,array $after):array {
+function gf_menu_diff(array $before,array $after,array $allowedDays=GF_MENU_DAYS):array {
     $changes=[];
-    foreach(GF_MENU_DAYS as $day) {
+    foreach($allowedDays as $day) {
         if ($before[$day]!==$after[$day])
             $changes[]=['giorno'=>$day,'prima'=>gf_menu_format($before[$day]),'dopo'=>gf_menu_format($after[$day]),
                 'parti_precedenti'=>$before[$day],'parti_nuove'=>$after[$day]];
@@ -107,7 +109,7 @@ function gf_menu_hash(array $data):string {
 /** Replay operations on existing references; new REST/MCP text is intentionally unlinked. */
 function gf_menu_change_links(array $days,array $links,array $actions):array {
     foreach($actions as $action) {
-        $updated=gf_menu_change($days,[$action],false);
+        $updated=gf_menu_change($days,[$action],false,array_keys($days));
         $day=$action['giorno']; $other=$action['altro_giorno']??null;
         $part=$action['parte']??null;
         if($action['azione']==='scambia' && $part===null) {
