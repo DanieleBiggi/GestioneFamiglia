@@ -21,19 +21,28 @@ if (!$date || $date->format('Y-m-d') !== $week || $date->format('N') !== '1') {
 }
 $conn->begin_transaction();
 try {
-    $stmt = $conn->prepare('SELECT id, giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ?');
+    $all=($_GET['pasti']??null)==='tutti';
+    $stmt=$conn->prepare("SELECT id,giorno,pasto,piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id");
     $stmt->bind_param('is', $idFamiglia, $week);
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
     $stmt->close();
-    $links=[];
-    foreach ($rows as &$row) {
-        $links[$row['giorno']]=menu_week_links($conn,$idFamiglia,(int)$row['id']);
+    $menu=[];$recipes=[];$missing=[];
+    foreach($rows as $row){
+        $day=gf_menu_normalize_day((string)$row['giorno']);
+        if(!$all&&($row['pasto']!=='cena'||!in_array($day,GF_MENU_DAYS,true)))continue;
+        $links=menu_week_links($conn,$idFamiglia,(int)$row['id']);
         unset($row['id']);
+        if(!$all)unset($row['pasto']);
+        $match=menu_week_match_recipes($conn,$idFamiglia,[$row],[$row['giorno']=>$links]);
+        foreach($match['ricette'] as $r)$recipes[$r['id']]=$r;
+        foreach($match['non_associati'] as $m)$missing[]=$all?$m+['pasto'=>$row['pasto']]:$m;
+        $menu[]=$row;
     }
-    unset($row);
-    $matches = menu_week_match_recipes($conn,$idFamiglia,$rows,$links);
+    $rows=$menu;
+    $matches=['ricette'=>array_values($recipes),'non_associati'=>$missing];
     $targets=spesa_targets($conn,$idFamiglia,$week);
+    if(!$all)$targets=array_values(array_filter($targets,static fn($t)=>$t['pasto']==='cena'&&in_array($t['giorno'],GF_MENU_DAYS,true)));
     $conn->commit();
     echo json_encode(['success' => true, 'week_start' => $week, 'menu' => $rows, 'targets'=>$targets] + $matches, JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
