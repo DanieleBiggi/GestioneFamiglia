@@ -4,6 +4,7 @@ include '../includes/session_check.php';
 include '../includes/db.php';
 require_once '../includes/permissions.php';
 require_once '../includes/menu_cene_settimanale.php';
+require_once '../api/v1/menu_cene_edit_helper.php';
 $conn->set_charset('utf8mb4');
 
 if (!has_permission($conn, 'ajax:update_menu_cena', 'update')) {
@@ -17,7 +18,7 @@ $raw = $_POST['piatto'] ?? '';
 $piatto = is_string($raw) ? $raw : '';
 $idFamiglia = $_SESSION['id_famiglia_gestione'] ?? 0;
 
-if (!$id || !$idFamiglia || !is_string($raw)) {
+if (!$idFamiglia || !is_string($raw) || $id<0) {
     echo json_encode(['success' => false, 'error' => 'Dati non validi']);
     exit;
 }
@@ -39,12 +40,28 @@ try {
         echo json_encode(['success'=>false,'error'=>'Aggiornamento database necessario per le note']); exit;
     }
     $noteColumn = $notesEnabled ? 'note' : 'NULL AS note';
-    $q = $conn->prepare("SELECT piatto, $noteColumn FROM menu_cene_settimanale WHERE id=? AND id_famiglia=? FOR UPDATE");
-    $q->bind_param('ii',$id,$idFamiglia); $q->execute();
-    $row=$q->get_result()->fetch_assoc(); $q->close();
-    if (!$row) { $conn->rollback(); http_response_code(404); echo json_encode(['success'=>false,'error'=>'Giorno non trovato']); exit; }
-    $old = menu_week_links($conn,$idFamiglia,$id);
     $revision = $_POST['revision'] ?? null;
+    if (!$id) {
+        $week=$_POST['week_start']??null;$day=$_POST['giorno_slot']??null;$meal=$_POST['pasto']??null;
+        $date=is_string($week)?DateTimeImmutable::createFromFormat('!Y-m-d',$week):false;
+        if(!$date||$date->format('Y-m-d')!==$week||$date->format('N')!=='1'||
+            !in_array($day,GF_MENU_ALL_DAYS,true)||!in_array($meal,GF_MENU_MEALS,true)||
+            ($meal==='cena'&&in_array($day,GF_MENU_DAYS,true))||$revision!=='nuovo')
+            throw new InvalidArgumentException('Pasto non valido');
+        $q=$conn->prepare('SELECT id FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? AND giorno=? AND pasto=? FOR UPDATE');
+        $q->bind_param('isss',$idFamiglia,$week,$day,$meal);$q->execute();$exists=$q->get_result()->fetch_assoc();$q->close();
+        if($exists){$conn->rollback();http_response_code(409);echo json_encode(['success'=>false,'error'=>'Pasto già modificato: ricarica la settimana']);exit;}
+        if(trim($piatto)===''&&$note===''){$conn->rollback();echo json_encode(['success'=>true]);exit;}
+        $q=$conn->prepare("INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,pasto,piatto) VALUES(?,?,?,?,'')");
+        $q->bind_param('isss',$idFamiglia,$week,$day,$meal);$q->execute();$id=(int)$conn->insert_id;$q->close();
+        $row=['piatto'=>'','note'=>''];$old=[];$revision=null;
+    } else {
+        $q = $conn->prepare("SELECT piatto, $noteColumn FROM menu_cene_settimanale WHERE id=? AND id_famiglia=? FOR UPDATE");
+        $q->bind_param('ii',$id,$idFamiglia); $q->execute();
+        $row=$q->get_result()->fetch_assoc(); $q->close();
+        if (!$row) { $conn->rollback(); http_response_code(404); echo json_encode(['success'=>false,'error'=>'Pasto non trovato']); exit; }
+        $old = menu_week_links($conn,$idFamiglia,$id);
+    }
     if ($revision !== null && (!is_string($revision) || !hash_equals(menu_week_revision((string)$row['piatto'],$old,$row['note']),$revision))) {
         $conn->rollback(); http_response_code(409);
         echo json_encode(['success'=>false,'error'=>'Menù modificato: ricarica la settimana']); exit;
