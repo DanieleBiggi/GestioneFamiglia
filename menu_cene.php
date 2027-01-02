@@ -8,22 +8,34 @@ include 'includes/header.php';
 $canEdit = has_permission($conn, 'ajax:update_menu_cena', 'update');
 $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
 ?>
-<div class="d-flex mb-3 justify-content-between align-items-start flex-wrap gap-2">
-  <div>
-    <h4 class="mb-1">Menù cene</h4>
-    <div class="input-group input-group-sm" style="width: 230px;">
-      <button class="btn btn-outline-light" type="button" id="prevWeekBtn"><i class="bi bi-chevron-left"></i></button>
-      <input type="week" class="form-control bg-dark text-white" id="weekPicker" aria-label="Seleziona settimana">
-      <button class="btn btn-outline-light" type="button" id="nextWeekBtn"><i class="bi bi-chevron-right"></i></button>
+<div class="mb-3">
+  <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+    <h4 class="mb-0 fs-5">Menù settimanale</h4>
+    <div class="d-flex align-items-center gap-1">
+      <a href="lista_spesa.php" class="btn btn-outline-light btn-sm text-nowrap py-2">Lista della spesa</a>
+      <div class="dropdown">
+        <button type="button" class="btn btn-outline-light btn-sm py-2" data-bs-toggle="dropdown" aria-label="Altre azioni"><i class="bi bi-three-dots-vertical"></i></button>
+        <ul class="dropdown-menu dropdown-menu-end dropdown-menu-dark">
+          <?php if ($canImport): ?>
+          <li><button type="button" class="dropdown-item" onclick="openImportMenuModal()">Importa cene feriali</button></li>
+          <?php endif; ?>
+          <li><button type="button" class="dropdown-item" id="exportMenuBtn">Esporta menù</button></li>
+        </ul>
+      </div>
     </div>
   </div>
-  <div class="d-flex align-items-center gap-2">
-    <?php if ($canImport): ?>
-    <button type="button" class="btn btn-outline-light btn-sm" onclick="openImportMenuModal()">Importa</button>
-    <?php endif; ?>
-    <button type="button" class="btn btn-outline-light btn-sm" id="exportMenuBtn">Esporta menù</button>
-    <a href="lista_spesa.php" class="btn btn-outline-light btn-sm">Lista spesa</a>
-    <button type="button" class="btn btn-outline-light btn-sm" id="generatePromptBtn">Suggerisci menù</button>
+  <div class="d-flex align-items-center justify-content-center gap-2 mb-2">
+    <button class="btn btn-outline-light px-3 py-2" type="button" id="prevWeekBtn" aria-label="Settimana precedente"><i class="bi bi-chevron-left"></i></button>
+    <div class="position-relative flex-grow-1 text-center" style="max-width:260px;min-height:44px">
+      <span class="d-flex justify-content-center align-items-center fw-semibold small" id="weekInfo" style="min-height:44px" aria-live="polite"></span>
+      <input type="week" class="position-absolute top-0 start-0 w-100 h-100 opacity-0" id="weekPicker" aria-label="Seleziona settimana">
+    </div>
+    <button class="btn btn-outline-light px-3 py-2" type="button" id="nextWeekBtn" aria-label="Settimana successiva"><i class="bi bi-chevron-right"></i></button>
+  </div>
+  <div class="d-flex gap-1" role="group" aria-label="Filtra pasti">
+    <?php foreach (['cena'=>'Cene','pranzo'=>'Pranzi','colazione'=>'Colazioni','tutti'=>'Tutti'] as $meal=>$label): ?>
+      <button type="button" data-meal-filter="<?= $meal ?>" class="btn btn-sm flex-fill px-1 py-2 <?= $meal==='cena'?'btn-light':'btn-outline-light' ?>" aria-pressed="<?= $meal==='cena'?'true':'false' ?>"><?= $label ?></button>
+    <?php endforeach; ?>
   </div>
 </div>
 
@@ -34,12 +46,15 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
   <div class="modal-dialog">
     <form class="modal-content bg-dark text-white" id="editMenuForm">
       <div class="modal-header">
-        <h5 class="modal-title">Modifica piatto</h5>
+        <h5 class="modal-title">Modifica pasto</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
         <input type="hidden" name="id">
         <input type="hidden" name="revision">
+        <input type="hidden" name="week_start">
+        <input type="hidden" name="giorno_slot">
+        <input type="hidden" name="pasto">
         <div class="mb-3">
           <label class="form-label">Giorno</label>
           <input type="text" name="giorno" class="form-control bg-secondary text-white" readonly>
@@ -52,7 +67,7 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
           <div id="weekSidePicker"></div>
         </div>
         <div class="mb-3" id="weekNoteGroup" hidden>
-          <label for="weekDayNote" class="form-label">Note della giornata</label>
+          <label for="weekDayNote" class="form-label">Note del pasto</label>
           <textarea id="weekDayNote" name="note" class="form-control" rows="2" maxlength="1000" disabled placeholder="Es. cena fuori, ospiti, preparazione in anticipo"></textarea>
         </div>
       </div>
@@ -64,21 +79,6 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
 </div>
 <?php endif; ?>
 
-<div class="modal fade" id="promptModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content bg-dark text-white">
-      <div class="modal-header">
-        <h5 class="modal-title">Prompt per generare il menù della prossima settimana</h5>
-        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <textarea id="generatedPrompt" class="form-control bg-secondary text-white" rows="8" readonly></textarea>
-        <button class="btn btn-outline-light btn-sm mt-3" type="button" id="copyPromptBtn">Copia prompt</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <?php if ($canImport): ?>
 <div class="modal fade" id="importMenuModal" tabindex="-1">
   <div class="modal-dialog">
@@ -89,7 +89,7 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
       </div>
       <div class="modal-body">
         <div class="mb-3">
-          <label class="form-label">Pasti (uno per riga in ordine da Lunedì a Venerdì)</label>
+          <label class="form-label">Cene feriali (una per riga in ordine da Lunedì a Venerdì)</label>
           <textarea name="items" class="form-control bg-secondary text-white" rows="5" placeholder="Incolla l'output di ChatGPT"></textarea>
         </div>
       </div>
