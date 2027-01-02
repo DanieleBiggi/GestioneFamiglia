@@ -183,3 +183,40 @@ function menu_week_match_recipes(mysqli $db,int $family,array $items,array $link
     }
     return ['ricette'=>array_values($matched),'non_associati'=>$missing];
 }
+
+/** Return only optional slots; weekday dinners are supplied by the existing master/weekly path. */
+function menu_week_optional_slots(mysqli $db,int $family,DateTimeImmutable $start): array {
+    $week=$start->format('Y-m-d');
+    $noteColumn=menu_week_has_notes($db)?'note':'NULL AS note';
+    $q=$db->prepare("SELECT id,giorno,pasto,piatto,$noteColumn FROM menu_cene_settimanale
+        WHERE id_famiglia=? AND week_start=? ORDER BY id");
+    $q->bind_param('is',$family,$week);$q->execute();$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
+    $dayNames=['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
+    $bySlot=[];
+    foreach($rows as $row){
+        $day=gf_menu_normalize_day((string)$row['giorno']);
+        if($day!==null)$bySlot[$day][$row['pasto']]=$row;
+    }
+    $result=[];
+    foreach($dayNames as $i=>$day)foreach(['colazione','pranzo','cena'] as $meal){
+        if($i<5&&$meal==='cena')continue;
+        $row=$bySlot[$day][$meal]??null;
+        $id=$row?(int)$row['id']:null;
+        $links=$id?menu_week_links($db,$family,$id):[];
+        $dish=(string)($row['piatto']??'');$note=(string)($row['note']??'');
+        $result[]=['id'=>$id,'giorno'=>$day,'pasto'=>$meal,'data'=>$start->modify("+{$i} days")->format('Y-m-d'),
+            'piatto'=>$dish,'note'=>$note,'origine'=>$row?'salvato':'non_pianificato','collegamenti'=>$links,
+            'revision'=>$id?menu_week_revision($dish,$links,$note):'nuovo'];
+    }
+    return $result;
+}
+function menu_week_order_slots(array $dinners,array $optional): array {
+    $all=[];
+    foreach($dinners as $item){$item['pasto']='cena';$all[]=$item;}
+    $all=array_merge($all,$optional);
+    $days=['Lunedì','Martedì','Mercoledì','Giovedì','Venerdì','Sabato','Domenica'];
+    $meals=['colazione','pranzo','cena'];
+    usort($all,static fn($a,$b)=>[array_search($a['giorno'],$days,true),array_search($a['pasto'],$meals,true)]
+        <=>[array_search($b['giorno'],$days,true),array_search($b['pasto'],$meals,true)]);
+    return $all;
+}
