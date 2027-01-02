@@ -51,6 +51,8 @@ SET @link=LAST_INSERT_ID();
 INSERT INTO lista_spesa_associazioni(id_lista_spesa,id_menu_piatto) SELECT id,@link FROM lista_spesa WHERE id_famiglia=101;
 SQL
 mysql_test < sql/migrations/20261223_spesa_relazionale.sql
+mysql_test < sql/migrations/20270102_menu_pasti.sql
+mysql_test < sql/migrations/20270102_master_colazioni.sql
 test "$(mysql_test -Nse "SELECT COUNT(*) FROM lista_spesa_associazioni WHERE week_start='2020-01-06' AND nome_piatto='Fixture migrazione spesa' AND era_collegato=1")" = 1
 mysql_test -e "DELETE FROM menu_cene_piatti WHERE nome='Fixture migrazione spesa'"
 test "$(mysql_test -Nse "SELECT COUNT(*) FROM lista_spesa_associazioni WHERE id_menu_piatto IS NULL AND nome_piatto='Fixture migrazione spesa'")" = 1

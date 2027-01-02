@@ -50,7 +50,7 @@ if ($idFamiglia > 0) {
     }
 }
 $calendarHref = $canCalendar ? 'turni.php' : 'eventi.php';
-$menuWeek = menu_cene_week_start((int)$today->format('N') > 5 ? $today->modify('next monday') : $today)->format('Y-m-d');
+$menuWeek = menu_cene_week_start((int)$today->format('N') > 5 && $dinner['source']!=='saved' ? $today->modify('next monday') : $today)->format('Y-m-d');
 
 
 $utilityServices = [
@@ -122,7 +122,7 @@ $utilityServices = [
     [
         'href' => 'menu_cene.php',
         'icon' => 'bi-egg-fried',
-        'label' => 'Menù cene',
+        'label' => 'Menù settimanale',
         'permission' => 'page:menu_cene.php',
         'show_in_modal' => true,
     ],

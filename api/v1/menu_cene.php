@@ -31,8 +31,9 @@ try {
     $customMaster = menu_cene_effective_config($conn, (int)$familyId);
     $plan = menu_cene_plan($start, $customMaster);
 
+    $noteColumn=menu_week_has_notes($conn)?'note':'NULL AS note';
     $stmt = $conn->prepare(
-        'SELECT id, giorno, piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id ASC'
+        "SELECT id,giorno,piatto,$noteColumn FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? AND pasto='cena' ORDER BY id ASC"
     );
     $stmt->bind_param('is', $familyId, $weekStart);
     $stmt->execute();
@@ -41,7 +42,7 @@ try {
     $saved = [];
     foreach ($savedRows as $row) {
         $day = gf_menu_normalize_day((string)$row['giorno']);
-        if ($day !== null) $saved[$day] = $row;
+        if (in_array($day,GF_MENU_DAYS,true)) $saved[$day] = $row;
     }
 
     $days = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'];
@@ -59,6 +60,24 @@ try {
     }
 
     $recipes = menu_week_match_recipes($conn,(int)$familyId,$items,$links);
+    $mode=$_GET['pasti']??null;
+    if($mode!==null&&$mode!=='tutti')throw new InvalidArgumentException('pasti deve essere tutti oppure omesso');
+    if($mode==='tutti'){
+        foreach($items as &$item){$item['collegamenti']=$links[$item['giorno']]??[];$item['note']=(string)($saved[$item['giorno']]['note']??'');}
+        unset($item);
+        $optional=menu_week_optional_slots($conn,(int)$familyId,$start);
+        $recipeMap=array_column($recipes['ricette'],null,'id');
+        foreach($recipes['non_associati'] as &$missing)$missing['pasto']='cena';
+        unset($missing);
+        foreach($optional as $item){
+            if($item['piatto']==='')continue;
+            $matched=menu_week_match_recipes($conn,(int)$familyId,[$item],[$item['giorno']=>$item['collegamenti']]);
+            foreach($matched['ricette'] as $recipe)$recipeMap[$recipe['id']]=$recipe;
+            foreach($matched['non_associati'] as $missing)$recipes['non_associati'][]=$missing+['pasto'=>$item['pasto']];
+        }
+        $recipes['ricette']=array_values($recipeMap);
+        $items=menu_week_order_slots($items,$optional);
+    }
     $conn->commit();
     api_reply(200, [
         'success' => true,
@@ -70,6 +89,8 @@ try {
         'non_associati' => $recipes['non_associati'],
         'notice' => 'I piatti con origine previsto_master non sono ancora salvati. La lettura non modifica il menù. Le ricette contengono istruzioni, non una lista strutturata di ingredienti e quantità.'
     ]);
+} catch (InvalidArgumentException $e) {
+    $conn->rollback();api_error(422,$e->getMessage());
 } catch (Throwable $e) {
     $conn->rollback();
     api_json_error($e);

@@ -4,11 +4,12 @@ include '../includes/session_check.php';
 include '../includes/db.php';
 require_once '../includes/permissions.php';
 require_once '../includes/menu_cene_master.php';
+require_once '../includes/menu_colazioni_master.php';
 $conn->set_charset('utf8mb4');
 $idFamiglia = (int)($_SESSION['id_famiglia_gestione'] ?? 0);
 $kind = $_GET['kind'] ?? $_POST['kind'] ?? '';
 $action = $_SERVER['REQUEST_METHOD'] === 'POST' ? 'update' : 'view';
-if ($idFamiglia <= 0 || !in_array($kind, ['master', 'ricette'], true)
+if ($idFamiglia <= 0 || !in_array($kind, ['master', 'ricette', 'colazioni'], true)
     || !has_permission($conn, 'page:menu_cene_config.php', $action)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Accesso negato']);
@@ -20,6 +21,11 @@ function menu_editor_revision(int $idFamiglia, string $kind, array $data): strin
 
 try {
     if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+        if($kind==='colazioni'){
+            $data=menu_breakfast_read($conn,$idFamiglia);
+            echo json_encode(['success'=>true,'data'=>$data,'revision'=>menu_editor_revision($idFamiglia,$kind,$data)],JSON_UNESCAPED_UNICODE);
+            exit;
+        }
         $active = menu_rel_read($conn, $idFamiglia);
         $data = $kind === 'master'
             ? ($active ?? food_config_read($idFamiglia, 'master') ?? [
@@ -47,6 +53,19 @@ try {
         $conn->begin_transaction();
         try {
             menu_rel_lock_family($conn, $idFamiglia);
+            if($kind==='colazioni'){
+                $current=menu_breakfast_read($conn,$idFamiglia);
+                $revision=$_POST['revision']??null;
+                if(!is_string($revision)||!hash_equals(menu_editor_revision($idFamiglia,$kind,$current),$revision)){
+                    $conn->rollback();http_response_code(409);
+                    echo json_encode(['success'=>false,'error'=>'Configurazione cambiata: ricarica la pagina prima di salvare']);exit;
+                }
+                if(!is_array($data['stagioni']??null))throw new InvalidArgumentException('Stagioni mancanti');
+                menu_breakfast_save($conn,$idFamiglia,$data['stagioni']);
+                $saved=menu_breakfast_read($conn,$idFamiglia);
+                $conn->commit();
+                echo json_encode(['success'=>true,'revision'=>menu_editor_revision($idFamiglia,$kind,$saved)]);exit;
+            }
             $active = menu_rel_read($conn, $idFamiglia, true);
             $revision = $_POST['revision'] ?? '';
             $current = $kind === 'master' ? $active : menu_rel_recipes($conn, $idFamiglia);
@@ -83,3 +102,4 @@ try {
     http_response_code(500);
     echo json_encode(['success' => false, 'error' => 'Impossibile leggere o salvare la configurazione']);
 }
+

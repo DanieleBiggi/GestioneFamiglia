@@ -175,7 +175,7 @@ $conn->set_charset('utf8mb4'); // IMPORTANTISSIMO
             <li><a class="dropdown-item text-white" href="/Gestionale25/turni.php"><i class="bi bi-calendar-week me-2 text-white"></i>Turni</a></li>
             <?php endif; ?>
             <?php if (has_permission($conn, 'page:menu_cene.php', 'view')): ?>
-            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene.php"><i class="bi bi-egg-fried me-2 text-white"></i>Menù cene</a></li>
+            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene.php"><i class="bi bi-egg-fried me-2 text-white"></i>Menù settimanale</a></li>
             <?php endif; ?>
             <?php if (has_permission($conn, 'page:lista_spesa.php', 'view')): ?>
             <li><a class="dropdown-item text-white" href="/Gestionale25/lista_spesa.php"><i class="bi bi-basket me-2 text-white"></i>Lista spesa</a></li>
@@ -281,7 +281,8 @@ $conn->set_charset('utf8mb4'); // IMPORTANTISSIMO
             <?php if (has_permission($conn, 'page:menu_cene_config.php', 'view')): ?>
             <li><h6 class="dropdown-header">Menù cene</h6></li>
             <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=piatti">Catalogo piatti</a></li>
-            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=master">Menù Master</a></li>
+            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=master">Master cene</a></li>
+            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=colazioni">Master colazioni</a></li>
             <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=ricette">Ricettario</a></li>
             <li><hr class="dropdown-divider"></li>
             <?php endif; ?>

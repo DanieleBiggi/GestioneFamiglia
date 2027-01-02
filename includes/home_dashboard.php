@@ -86,12 +86,12 @@ function home_dashboard_sort(array $items): array
 function home_dashboard_dinner(mysqli $db, int $family, DateTimeImmutable $day): array
 {
     $result = ['text' => '', 'source' => 'none', 'note' => ''];
-    if ($family <= 0 || (int)$day->format('N') > 5) return $result;
+    if ($family <= 0) return $result;
     $monday = menu_cene_week_start($day);
     $week = $monday->format('Y-m-d');
-    $weekday = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì'][(int)$day->format('N') - 1];
+    $weekday = ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì','Sabato','Domenica'][(int)$day->format('N') - 1];
     $noteColumn = menu_week_has_notes($db) ? 'note' : 'NULL AS note';
-    $stmt = $db->prepare("SELECT giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id DESC");
+    $stmt = $db->prepare("SELECT giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? AND pasto='cena' ORDER BY id DESC");
     $stmt->bind_param('is', $family, $week);
     $stmt->execute();
     $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -101,6 +101,7 @@ function home_dashboard_dinner(mysqli $db, int $family, DateTimeImmutable $day):
             return ['text' => trim((string)$row['piatto']), 'source' => 'saved', 'note' => trim((string)$row['note'])];
         }
     }
+    if((int)$day->format('N')>5)return $result;
     $plan = menu_cene_plan($monday, menu_cene_effective_config($db, $family));
     return ['text' => trim(menu_cene_format_dish($plan['giorni'][$weekday] ?? [])), 'source' => 'master', 'note' => ''];
 }

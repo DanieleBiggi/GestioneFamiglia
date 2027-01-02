@@ -92,13 +92,13 @@ try {
     $menu = [];
     $notesEnabled = menu_week_has_notes($conn);
     $noteColumn = $notesEnabled ? 'note' : 'NULL AS note';
-    $stmt = $conn->prepare("SELECT id, giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ? ORDER BY id ASC");
+    $stmt = $conn->prepare("SELECT id, giorno, piatto, $noteColumn FROM menu_cene_settimanale WHERE id_famiglia = ? AND week_start = ? AND pasto = 'cena' ORDER BY id ASC");
     $stmt->bind_param('is', $idFamiglia, $startCurrent);
     $stmt->execute();
     $res = $stmt->get_result();
     while ($row = $res->fetch_assoc()) {
         $day = gf_menu_normalize_day((string)$row['giorno']);
-        if ($day !== null) {
+        if (in_array($day,$days,true)) {
             // In caso di record storici duplicati, prevale il più recente.
             $menu[$day] = ['id' => (int)$row['id'], 'giorno' => $day, 'piatto' => $row['piatto'] ?? '', 'note' => $row['note'] ?? ''];
         }
@@ -124,6 +124,8 @@ try {
     }
     unset($item);
     $catalog = menu_week_catalog($conn, $idFamiglia);
+    $allMeals=($_GET['pasti']??null)==='tutti';
+    $optional=$allMeals?menu_week_optional_slots($conn,$idFamiglia,$startOfWeek):[];
     $conn->commit();
 } catch (Throwable $e) {
     $conn->rollback();
@@ -207,6 +209,15 @@ foreach ($days as $index => $day) {
     ]);
 }
 
+if ($allMeals) {
+    // Evening commitments belong to dinners; avoid repeating them in other meals.
+    foreach($optional as &$item)if($item['pasto']==='cena'){
+        $item['turni']=$turniByDate[$item['data']]??[];
+        $item['eventi']=$eventiByDate[$item['data']]??[];
+    }
+    unset($item);
+    $ordered=menu_week_order_slots($ordered,$optional);
+}
 echo json_encode([
     'success' => true,
     'items' => $ordered,

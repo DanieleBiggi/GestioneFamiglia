@@ -583,6 +583,118 @@ def run():
     assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{partial}'")=="5"
     assert not api("menu_cene_modifica.php",dict(generation,expected_hash=preview["expected_hash"]),"generation-partial-01",409)["success"]
     print("OK: generazione REST/MCP, giorni mancanti, note, hash, associazioni e nessun duplicato")
+    # Seven-day, three-meal planning: reads do not create optional slots.
+    meals_week="2027-02-01"
+    def count_meals():
+        return int(sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{meals_week}'"))
+    assert count_meals()==0
+    full=mcp("leggi_menu_settimanale",{"week_start":meals_week,"pasti":"tutti"})
+    assert len(full["items"])==21 and sum(r["origine"]=="previsto_master" for r in full["items"])==5
+    assert sum(r["origine"]=="non_pianificato" for r in full["items"])==16
+    assert len(api("menu_cene.php?week_start="+meals_week)["items"])==5 and count_meals()==0
+    catalog=next(r for r in api("menu_catalogo.php")["piatti"] if int(r["attivo"])==1)
+    for meal in ["colazione","pranzo"]:
+        payload={"ambito":"settimana","week_start":meals_week,"pasto":meal,"operazioni":[
+            {"azione":"sostituisci","giorno":"Lunedì","id_piatto":int(catalog["id_piatto"])}]}
+        p=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
+        assert p["pasto"]==meal and len(p["modifiche"])==1
+        assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=p["expected_hash"]),
+                    "confirm":True,"request_id":"meals-insert-"+meal+"-01"})["aggiornato"]
+    assert count_meals()==2
+    before=api("spesa_verifica.php?week_start="+meals_week)
+    breakfast=next(t for t in before["targets"] if t["pasto"]=="colazione" and t["tipo"]=="principale")
+    lunch=next(t for t in before["targets"] if t["pasto"]=="pranzo" and t["tipo"]=="principale")
+    dinner_condiment=next(t for t in before["targets"] if t["pasto"]=="cena" and t["giorno"]=="Lunedì" and t["tipo"]=="altro")
+    assert breakfast["nome_piatto"]==lunch["nome_piatto"] and breakfast["key"]!=lunch["key"]
+    old_key=sha256(json.dumps([meals_week,"Lunedì","altro",65535,"Condimenti",None],ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+    assert dinner_condiment["key"]==old_key
+    payload={"week_start":meals_week,"operazioni":[{"azione":"crea","campi":{"nome":"Ingrediente pasti fase1","quantita":"2"},"target_keys":[breakfast["key"],lunch["key"]]}]}
+    p=api("spesa_verifica.php",dict(payload,dry_run=True))
+    meals_item=api("spesa_verifica.php",dict(payload,expected_hash=p["expected_hash"]),"meals-shopping-0001")["ids"][0]
+    generation=mcp("anteprima_generazione_menu_cene",{"week_start":meals_week})["anteprima"]
+    assert len(generation["giorni_da_generare"])==5
+    assert mcp("genera_menu_cene",{"week_start":meals_week,"expected_hash":generation["expected_hash"],"confirm":True,"request_id":"meals-generate-0001"})["aggiornato"]
+    assert count_meals()==7
+    payload={"ambito":"settimana","week_start":meals_week,"pasto":"pranzo","operazioni":[{"azione":"scambia","giorno":"Lunedì","altro_giorno":"Sabato"}]}
+    p=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"meals-swap-000001")["aggiornato"]
+    item=next(i for i in api("spesa.php")["items"] if i["id"]==meals_item)
+    assert {(a["giorno"],a["pasto"],a["stato"]) for a in item["associazioni"]}=={("Lunedì","colazione","associato"),("Sabato","pranzo","associato")}
+    form={"id":"","week_start":meals_week,"giorno_slot":"Domenica","pasto":"cena","revision":"nuovo","piatto":"Cena weekend","note":"Nota weekend"}
+    assert request("ajax/update_menu_cena.php",family="family-a",form=form)["success"]
+    assert not request("ajax/update_menu_cena.php",family="family-a",form=form,status=409)["success"]
+    view=request("ajax/get_menu_cene.php?week_start="+meals_week+"&pasti=tutti",family="family-a")
+    assert len(view["items"])==21 and next(i for i in view["items"] if i["giorno"]=="Domenica" and i["pasto"]=="cena")["note"]=="Nota weekend"
+    assert len(request("ajax/get_menu_cene.php?week_start="+meals_week,family="family-a")["items"])==5
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=202 AND week_start='{meals_week}'")=="0"
+    assert any(r["pasto"]=="pranzo" for r in request("ajax/export_menu_spesa.php?week_start="+meals_week+"&pasti=tutti",family="family-a")["menu"])
+    payload={"azione":"elimina","id":meals_item}
+    p=api("spesa_modifica.php",dict(payload,dry_run=True))
+    assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"meals-cleanup-0001")["success"]
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: 21 slot, cene automatiche, pasti manuali, chiavi storiche, associazioni distinte, scambi e weekend")
+    # Breakfast master is independently editable, read-only until optional generation.
+    breakfast_week="2027-03-01"
+    dinner_before=api("menu_cene_master.php")["master"]
+    master=mcp("leggi_menu_master_colazioni")["master"]
+    assert master["pasto"]=="colazione" and len(master["stagioni"]["Invernale"]["1"])==7
+    assert all(not x["cena"] and not x["contorno"] for season in master["stagioni"].values()
+               for week in season.values() for x in week.values())
+    assert sql("SELECT COUNT(*) FROM menu_colazioni_master WHERE id_famiglia=101")=="0"
+    w=api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")
+    cycle=w["plan"]["settimana_ciclo"]; season=w["plan"]["stagione"]
+    assert all(i["origine"]=="non_pianificato" for i in w["items"] if i["pasto"]=="colazione")
+    current=api("menu_cene_modifica.php",{"ambito":"settimana","week_start":breakfast_week,"pasto":"colazione",
+        "operazioni":[{"azione":"sostituisci","giorno":"Lunedì","piatto":"Colazione manuale da conservare"}],"dry_run":True})["anteprima"]
+    payload={"ambito":"settimana","week_start":breakfast_week,"pasto":"colazione",
+        "operazioni":[{"azione":"sostituisci","giorno":"Lunedì","piatto":"Colazione manuale da conservare"}]}
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=current["expected_hash"]),"breakfast-manual-001")["aggiornato"]
+    payload={"ambito":"master","pasto":"colazione","stagione":season,"settimana_ciclo":cycle,"operazioni":[
+        {"azione":"sostituisci","giorno":"Lunedì","piatto":"Master non sovrascrivere"},
+        {"azione":"sostituisci","giorno":"Martedì","piatto":"Yogurt e avena test"},
+        {"azione":"sostituisci","giorno":"Sabato","piatto":"Kefir test"},
+        {"azione":"sostituisci","giorno":"Domenica","piatto":"Colazione domenica test"}]}
+    preview=mcp("anteprima_modifica_menu_cene",{"payload":payload})["anteprima"]
+    assert preview["pasto"]=="colazione" and len(preview["modifiche"])==4
+    assert sql("SELECT COUNT(*) FROM menu_colazioni_master WHERE id_famiglia=101")=="0"
+    assert mcp("modifica_menu_cene",{"payload":dict(payload,expected_hash=preview["expected_hash"]),
+        "confirm":True,"request_id":"breakfast-master-0001"})["aggiornato"]
+    assert api("menu_cene_master.php")["master"]==dinner_before
+    assert mcp("leggi_menu_master_colazioni")["master"]["stagioni"][season][str(cycle)]["Sabato"]["cena"]=="Kefir test"
+    assert sql("SELECT COUNT(*) FROM menu_colazioni_master WHERE id_famiglia=202")=="0"
+    assert not any(t["pasto"]=="colazione" and t["giorno"]=="Sabato" for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"])
+    args={"week_start":breakfast_week,"pasto":"colazione"}
+    plan=mcp("anteprima_generazione_menu_cene",args)["anteprima"]
+    assert [i["giorno"] for i in plan["giorni_da_generare"]]==["Martedì","Sabato","Domenica"]
+    assert plan["giorni_conservati"]==["Lunedì"] and len(plan["giorni_non_configurati"])==3
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{breakfast_week}'")=="1"
+    result=mcp("genera_menu_cene",dict(args,expected_hash=plan["expected_hash"],confirm=True,request_id="breakfast-generate-01"))
+    assert result["giorni_generati"]==["Martedì","Sabato","Domenica"]
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{breakfast_week}'")=="4"
+    assert not mcp("anteprima_generazione_menu_cene",args)["anteprima"]["da_salvare"]
+    view=api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")
+    assert next(i for i in view["items"] if i["pasto"]=="colazione" and i["giorno"]=="Lunedì")["piatto"]=="Colazione manuale da conservare"
+    assert any(t["pasto"]=="colazione" and t["nome_piatto"]=="Kefir test" for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"])
+    # Web configuration uses the same master + revision protection as MCP.
+    config=request("ajax/menu_cene_config.php?kind=colazioni",family="family-a")
+    assert config["data"]==mcp("leggi_menu_master_colazioni")["master"]
+    config["data"]["stagioni"][season][str(cycle)]["Domenica"]["cena"]="Domenica aggiornata"
+    form={"kind":"colazioni","csrf_token":"test-csrf","revision":config["revision"],"json":json.dumps(config["data"])}
+    assert request("ajax/menu_cene_config.php",family="family-a",form=form)["success"]
+    assert not request("ajax/menu_cene_config.php",family="family-a",form=form,status=409)["success"]
+    assert next(i for i in api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")["items"] if i["pasto"]=="colazione" and i["giorno"]=="Domenica")["piatto"]=="Colazione domenica test"
+    next_cycle=(datetime.fromisoformat(breakfast_week).date()+timedelta(days=28)).isoformat()
+    # Same season/cycle in late March. Web generation uses explicit preview + CSRF.
+    form={"week_start":next_cycle,"csrf_token":"test-csrf","mode":"preview"}
+    plan=request("ajax/menu_colazioni_genera.php",family="family-a",form=form)["anteprima"]
+    assert plan["da_salvare"] and len(plan["giorni_da_generare"])==4
+    assert not request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,mode="confirm",expected_hash="0"*64),status=409)["success"]
+    assert not request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,csrf_token="invalid"),status=403)["success"]
+    assert len(request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,mode="confirm",expected_hash=plan["expected_hash"]))["giorni_generati"])==4
+    assert sql("SELECT * FROM lista_spesa")==groceries
+    print("OK: master colazioni separato, MCP read/preview/confirm, ciclo, generazione opzionale, revisioni web, spesa e storico")
+    if os.environ.get("GF_MENU_BROWSER"):
+        subprocess.run(["node", str(Path(__file__).with_name("breakfast_browser.cjs"))], check=True)
     # Home: calendario familiare, turni, spesa e lettura del menù senza generazione.
     today=datetime.now(ZoneInfo("Europe/Rome")).date()
     yesterday=today-timedelta(days=1)
