@@ -17,7 +17,7 @@ La pagina web genera già automaticamente i giorni mancanti quando si apre una s
 - ambito=settimana e week_start=YYYY-MM-DD (lunedì): modifica unicamente menu_cene_settimanale per la famiglia e la settimana indicate. I cinque giorni sono salvati (inclusi quelli invariati e vuoti) così una visita successiva all'interfaccia non rigenera i giorni mancanti dal master.
 - ambito=master, stagione=Estivo o Invernale e settimana_ciclo=1..4: salva una nuova versione del master relazionale per la famiglia API dopo l’attivazione. Le settimane già salvate conservano i piatti esistenti. Resta il ciclo di quattro settimane. Il master richiede una cena non vuota in ciascun giorno.
 
-Non occorrono nuove tabelle, colonne o migrazioni; si usa la chiave univoca già esistente su menu_cene_settimanale.
+Per i pasti multipli e il master colazioni applicare le migrazioni indicate nelle sezioni Fase 1 e Fase 2.
 
 ## Formato operazioni
 L'elenco contiene 1-30 operazioni:
@@ -55,10 +55,10 @@ Gli strumenti MCP impostano dry_run automaticamente in base a preview o scrittur
 Il master si ripete ogni quattro settimane per la stagione richiesta; questa modifica è PERMANENTE per le previsioni future ma non cambia settimane già salvate.
 
 ## Conferma e sicurezza
-Leggere, preparare anteprima, mostrare cambiamenti prima/dopo e distinguere chiaramente l'ambito; chiedere conferma esplicita. Per il salvataggio ritrasmettere le stesse operazioni con expected_hash, confirm=true e request_id nuovo 16-64 caratteri. Senza hash o con dati cambiati dal momento dell'anteprima, la scrittura è rifiutata. L'ID richiesta impedisce riapplicazioni. Le scritture della singola settimana sono transazionali; il master usa il salvataggio atomico e backup di food_config_save e un lock applicativo MySQL; file JSON e claim idempotente non costituiscono una transazione distribuita unica.
+Leggere, preparare anteprima, mostrare cambiamenti prima/dopo e distinguere chiaramente l'ambito; chiedere conferma esplicita. Per il salvataggio ritrasmettere le stesse operazioni con expected_hash, confirm=true e request_id nuovo 16-64 caratteri. Senza hash o con dati cambiati dal momento dell'anteprima, la scrittura è rifiutata. L'ID richiesta impedisce riapplicazioni. Le scritture della singola settimana sono transazionali; i master usano il salvataggio transazionale nel database e il lock applicativo MySQL.
 
 ## Lista della spesa
-Questa estensione NON elimina né riassegna automaticamente ingredienti già nella lista della spesa. Le associazioni storiche sono memorizzate nelle note nel formato "Piatto, Giorno", e potrebbero non corrispondere più al menu modificato. Dopo una modifica segnalare all'utente di verificare la lista, rieseguire la verifica menu e, se opportuno, usare gli strumenti di anteprima/aggiornamento delle associazioni già disponibili. Il master non aggiorna automaticamente né la spesa né le settimane materializzate.
+Questa estensione NON elimina né riassegna automaticamente ingredienti già nella lista della spesa. Le associazioni relazionali sono distinte dalle note storiche, che restano soltanto suggerimenti da verificare. Dopo una modifica segnalare all'utente di verificare la lista, rieseguire la verifica menu e, se opportuno, usare gli strumenti di anteprima/aggiornamento delle associazioni già disponibili. Il master non aggiorna automaticamente né la spesa né le settimane materializzate.
 
 ## Deploy
 Caricare su Aruba insieme api/mcp.php, api/v1/menu_cene_modifica.php, api/v1/menu_cene_master.php e api/v1/menu_cene_edit_helper.php, dopo backup. Per la correzione della navigazione pubblicare anche menu_cene.php, js/menu_week_shared.js, js/menu_cene.js, js/lista_spesa.js e js/verifica_menu_spesa.js. Riavviare/aggiornare discovery MCP.
@@ -68,7 +68,7 @@ Prima del merge/deploy verificare lint PHP 8.3, test unitari, famiglia errata, s
 - Applicare una sola volta `sql/migrations/20270102_menu_pasti.sql` **prima** di pubblicare i file PHP/JS aggiornati (backup del database; non cancellare righe). La migrazione aggiunge pasto=cena di default alle righe e associazioni storiche; il master resta invariato. Dopo aver generato pasti non-cena non ripristinare file vecchi senza un piano di rollback dati.
 - GET menu_cene.php?week_start=YYYY-MM-DD conserva la risposta legacy delle cinque cene; aggiungere `pasti=tutti` per i 21 slot. MCP leggi_menu_settimanale con pasti=tutti. Per il nuovo formato usare i collegamenti del singolo item, non la mappa legacy per giorno.
 - POST menu_cene_modifica.php con ambito=settimana e pasto=colazione|pranzo|cena estende le operazioni a lunedì-domenica. Omettere pasto per compatibilità con le cinque cene feriali. La parte cena continua a significare piatto principale. Anteprima e conferma/hash/request_id invariati. Ogni richiesta riguarda un solo tipo di pasto; per più tipi usare richieste distinte. Scambi limitati allo stesso pasto.
-- Il master e la generazione esplicita continuano a salvare esclusivamente le cinque cene feriali. Nessuna generazione automatica di pranzi, colazioni o weekend. Gli slot manuali vuoti non vengono creati durante una lettura.
+- Nella fase 1, il master e la generazione esplicita salvavano esclusivamente le cinque cene feriali; con la fase 2 le colazioni si possono generare su richiesta. Nessuna generazione automatica di pranzi, colazioni o weekend. Gli slot manuali vuoti non vengono creati durante una lettura.
 - La spesa associa per settimana, giorno, pasto, tipo, ordine e piatto; le chiavi delle cene storiche rimangono identiche. Le note storiche senza pasto sono suggerimenti per le cene soltanto. I filtri della pagina non limitano la lista della spesa.
 - La UI usa il tema dell'app: cene di default, selettore dei pasti, navigazione settimanale, accesso alla spesa, import/export nel menu secondario. L'importazione legacy riguarda solo le cinque cene; esportazione web completa.
 - Ricorrenze colazioni, master weekend e riepilogo di tutti i pasti in home rimangono fuori dalla fase 1.
