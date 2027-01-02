@@ -89,17 +89,17 @@ function mcp_tools(): array {
         mcp_tool('modifica_collegamento_finanze', 'Collega o scollega finanze dopo conferma',
             'Scrive SOLO dopo anteprima e consenso esplicito; payload come anteprima con expected_hash, confirm=true e request_id. Non cambia importi, saldo salvadanaio o spese preventivate.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
-        mcp_tool('leggi_menu_settimanale', 'Leggi menù cene settimanale',
-            'Legge i cinque pasti da lunedì a venerdì e le note delle ricette; distingue giorni salvati e previsioni master. Nessuna modifica. Senza week_start usa il prossimo lunedì. Confrontare con leggi_lista_spesa e chiedere conferma prima di aggiungere prodotti.',
-            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$','description'=>'Lunedì nel formato YYYY-MM-DD; omettere per il prossimo lunedì']]), true),
+        mcp_tool('leggi_menu_settimanale', 'Leggi menù settimanale',
+            'Legge per default le cinque cene feriali (compatibilità); con pasti=tutti legge colazioni, pranzi e cene su sette giorni, compresi slot non pianificati. Distingue salvato, previsto_master e non_pianificato. Nessuna modifica. Senza week_start usa il prossimo lunedì. Confrontare con leggi_lista_spesa e chiedere conferma prima di aggiungere prodotti.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$','description'=>'Lunedì nel formato YYYY-MM-DD; omettere per il prossimo lunedì'],'pasti'=>['type'=>'string','enum'=>['tutti'],'description'=>'Omettere per le cinque cene feriali; tutti per i 21 pasti']]), true),
         mcp_tool('leggi_menu_master_cene', 'Leggi il master ciclico delle cene',
             'Restituisce il menu master della famiglia: settimane cicliche 1-4, stagioni Estivo e Invernale, cena e contorno per ogni giorno. Nessuna scrittura. Leggere prima di proporre cambiamenti permanenti.',
             mcp_schema(), true),
-        mcp_tool('anteprima_modifica_menu_cene', 'Anteprima modifiche alle cene',
-            'NON salva. Leggere prima leggi_menu_settimanale. payload: ambito=settimana, week_start=YYYY-MM-DD lunedi, operazioni:[{azione:sostituisci|aggiungi|elimina|scambia,giorno,parte:cena|contorno,piatto,altro_giorno,id_piatto opzionale per aggiungi/sostituisci}]. Per master: ambito=master, stagione=Estivo|Invernale, settimana_ciclo=1..4; effetto permanente sui cicli futuri, NON sulle settimane gia salvate. La risposta riporta prima/dopo e expected_hash. Per scambia senza parte si scambia tutta la cena con contorno.',
+        mcp_tool('anteprima_modifica_menu_cene', 'Anteprima modifiche al menù',
+            'NON salva. Leggere prima leggi_menu_settimanale. payload: ambito=settimana, week_start=YYYY-MM-DD lunedi, pasto=colazione|pranzo|cena (esplicito per sette giorni; omesso per le cinque cene feriali), operazioni:[{azione:sostituisci|aggiungi|elimina|scambia,giorno,parte:cena|contorno,piatto,altro_giorno,id_piatto opzionale per aggiungi/sostituisci}]. Per master: ambito=master, stagione=Estivo|Invernale, settimana_ciclo=1..4; effetto permanente sui cicli futuri, NON sulle settimane gia salvate. La risposta riporta prima/dopo e expected_hash. Per scambia senza parte si scambia tutto il pasto con contorno. In parte=cena il termine indica il piatto principale anche per pranzo/colazione. Il master resta solo cene feriali.',
             mcp_schema(['payload'=>$payload],['payload']), true),
-        mcp_tool('modifica_menu_cene', 'Modifica cene settimanali o menu master',
-            'Salva modifiche SOLO dopo anteprima e consenso esplicito. payload identico all anteprima con expected_hash; conferma obbligatoria e request_id univoco. Specificare sempre ambito=settimana oppure master: le modifiche master sono permanenti. Non aggiorna automaticamente la lista spesa: ricontrollare associazioni ingredienti e menu.',
+        mcp_tool('modifica_menu_cene', 'Modifica pasti settimanali o menu master',
+            'Salva modifiche SOLO dopo anteprima e consenso esplicito. payload identico all anteprima con expected_hash; conferma obbligatoria e request_id univoco. Specificare sempre ambito=settimana oppure master: le modifiche master sono permanenti. Ripetere pasto esplicito rispetto alla anteprima (colazione, pranzo o cena). Non aggiorna automaticamente la lista spesa: ricontrollare associazioni ingredienti e menu.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('anteprima_generazione_menu_cene', 'Anteprima generazione menù settimanale',
             'NON salva. Mostra le cene mancanti da generare dal master per il lunedì indicato, i giorni già salvati da conservare e expected_hash. Non modifica il master o i prodotti della spesa. Chiedere conferma esplicita prima di generare.',
@@ -382,6 +382,10 @@ try {
                 mcp_failure($id, -32602, 'week_start non valido: usare YYYY-MM-DD');
             }
             $file .= '?week_start=' . rawurlencode($week);
+        }
+        if(array_key_exists('pasti',$args)){
+            if($args['pasti']!=='tutti')mcp_failure($id,-32602,'pasti deve essere tutti oppure omesso');
+            $file.=(str_contains($file,'?')?'&':'?').'pasti=tutti';
         }
     }
     if (in_array($name,['leggi_calendario','leggi_organizzazione_bambini','verifica_copertura_bambini','anteprima_organizzazione_bambini','modifica_organizzazione_bambini'],true)) {
