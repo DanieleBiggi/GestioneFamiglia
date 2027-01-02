@@ -24,20 +24,21 @@ function gf_menu_week_plan(array $config,DateTimeImmutable $start):array {
     $cycle = menu_cene_cycle_week($start, $config);
     return ['stagione'=>$season,'settimana_ciclo'=>$cycle];
 }
-function gf_menu_week_state(mysqli $db,int $family,DateTimeImmutable $start,array $config):array {
+function gf_menu_week_state(mysqli $db,int $family,DateTimeImmutable $start,array $config,string $meal,array $allowedDays):array {
     $week=$start->format('Y-m-d');$plan=gf_menu_week_plan($config,$start);
     $master=$config['stagioni'][$plan['stagione']][$plan['settimana_ciclo']]??[];
-    $q=$db->prepare('SELECT id,giorno,piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id FOR UPDATE');
-    $q->bind_param('is',$family,$week);$q->execute();$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
-    $saved=[];foreach($rows as $row) { $day=gf_menu_normalize_day((string)$row['giorno']); if($day!==null)$saved[$day]=$row; }
+    $q=$db->prepare('SELECT id,giorno,piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? AND pasto=? ORDER BY id FOR UPDATE');
+    $q->bind_param('iss',$family,$week,$meal);$q->execute();$rows=$q->get_result()->fetch_all(MYSQLI_ASSOC);$q->close();
+    $saved=[];foreach($rows as $row) { $day=gf_menu_normalize_day((string)$row['giorno']); if(in_array($day,$allowedDays,true))$saved[$day]=$row; }
     $days=[];$origin=[];
-    $links=menu_week_master_links($db,$family,['stagione'=>$plan['stagione'],'settimana_menu'=>$plan['settimana_ciclo']]);
-    foreach(GF_MENU_DAYS as $day) {
+    $links=$meal==='cena'?menu_week_master_links($db,$family,['stagione'=>$plan['stagione'],'settimana_menu'=>$plan['settimana_ciclo']]):[];
+    foreach($allowedDays as $day) {
         $has=array_key_exists($day,$saved);
-        $days[$day]=$has?gf_menu_parts((string)$saved[$day]['piatto']):($master[$day]??['cena'=>'','contorno'=>'']);
+        $automatic=$meal==='cena'&&in_array($day,GF_MENU_DAYS,true);
+        $days[$day]=$has?gf_menu_parts((string)$saved[$day]['piatto']):($automatic?($master[$day]??['cena'=>'','contorno'=>'']):['cena'=>'','contorno'=>'']);
         if($has) $links[$day]=menu_week_links($db,$family,(int)$saved[$day]['id']);
         $links[$day]=$links[$day]??[];
-        $origin[$day]=$has?'salvato':'previsto_master';
+        $origin[$day]=$has?'salvato':($automatic?'previsto_master':'non_pianificato');
     }
     return ['giorni'=>$days,'origine'=>$origin,'piano'=>$plan,'righe'=>$saved,'links'=>$links];
 }
@@ -53,6 +54,10 @@ try {
     $generate=($body['genera']??false)===true;
     if ($generate && ($scope!=='settimana' || $actions!==[]))
         api_error(422,'La generazione richiede ambito settimana e operazioni vuote');
+    $meal=$body['pasto']??'cena';
+    if (!in_array($meal,GF_MENU_MEALS,true)||($scope==='master'&&array_key_exists('pasto',$body))||($generate&&$meal!=='cena'))
+        api_error(422,'Tipologia pasto non valida: master e generazione restano riservati alle cene feriali');
+    $allowedDays=$scope==='settimana'&&!$generate&&array_key_exists('pasto',$body)?GF_MENU_ALL_DAYS:GF_MENU_DAYS;
     $dry=($body['dry_run']??false)===true;
     if (!$dry) {
         $requestId=api_request_id();
@@ -83,10 +88,10 @@ try {
         menu_rel_lock_family($conn,(int)$familyId);
         $config=gf_menu_master_config($conn,(int)$familyId);
         if ($scope==='settimana') {
-            $state=gf_menu_week_state($conn,(int)$familyId,$start,$config);
+            $state=gf_menu_week_state($conn,(int)$familyId,$start,$config,$meal,$allowedDays);
             $before=$state['giorni'];
             $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'week_start'=>$start->format('Y-m-d'),
-                'giorni'=>$before,'origine'=>$state['origine'],'master_hash'=>gf_menu_hash($config),'links'=>$state['links']];
+                'pasto'=>$meal,'giorni'=>$before,'origine'=>$state['origine'],'master_hash'=>gf_menu_hash($config),'links'=>$state['links']];
         } else {
             $before=$config['stagioni'][$season][$cycle]??null;
             if (!is_array($before)) throw new InvalidArgumentException('Master incompleto');
@@ -104,8 +109,8 @@ try {
             $operation['piatto']=$catalog[$dishId];
         }
         unset($operation);
-        $after=$generate?$before:gf_menu_change($before,$actions,$scope==='master');
-        $swapMoves=$scope==='settimana'&&!$generate?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions):[];
+        $after=$generate?$before:gf_menu_change($before,$actions,$scope==='master',$allowedDays);
+        $swapMoves=$scope==='settimana'&&!$generate?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions,$meal):[];
         $snapshot['spesa_scambi']=$swapMoves;
         $snapshot['operazioni']=$actions;
         // La preview di generazione non è intercambiabile con una modifica.
@@ -114,10 +119,10 @@ try {
         if (!$dry && !hash_equals($hash,$expected)) {
             $conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');
         }
-        $diff=gf_menu_diff($before,$after);
+        $diff=gf_menu_diff($before,$after,$allowedDays);
         if($scope==='settimana') {
             $afterLinks=$generate?$state['links']:gf_menu_change_links($before,$state['links'],$actions);
-            foreach(GF_MENU_DAYS as $day) {
+            foreach($allowedDays as $day) {
                 if($before[$day]===$after[$day] && $state['links'][$day]!==$afterLinks[$day])
                     $diff[]=['giorno'=>$day,'prima'=>gf_menu_format($before[$day]),'dopo'=>gf_menu_format($after[$day]),
                         'parti_precedenti'=>$before[$day],'parti_nuove'=>$after[$day]];
@@ -126,7 +131,7 @@ try {
         $report=['ambito'=>$scope,'week_start'=>$scope==='settimana'?$start->format('Y-m-d'):null,
             'stagione'=>$scope==='master'?$season:$state['piano']['stagione'],
             'settimana_ciclo'=>$scope==='master'?$cycle:$state['piano']['settimana_ciclo'],
-            'modifiche'=>$diff,'modificato'=>count($diff)>0||count($swapMoves)>0,'expected_hash'=>$hash,
+            'pasto'=>$scope==='settimana'?$meal:'cena','modifiche'=>$diff,'modificato'=>count($diff)>0||count($swapMoves)>0,'expected_hash'=>$hash,
             'avviso_spesa'=>'I prodotti e le quantità non vengono modificati. I riferimenti rimossi restano da rivedere; negli scambi espliciti le associazioni seguono il piatto quando univoche.',
             'associazioni_in_scambio'=>$swapMoves,
             'avviso_master'=>$scope==='master'?'Questa modifica influenza le future previsioni del ciclo; non sovrascrive settimane gia salvate.':null];
@@ -155,14 +160,16 @@ try {
         if ($diff||$swapMoves||$missing) {
             if ($scope==='settimana') {
                 $week=$start->format('Y-m-d');
-                $insert = $conn->prepare('INSERT INTO menu_cene_settimanale (id_famiglia,week_start,giorno,piatto) VALUES (?,?,?,?)');
+                $insert = $conn->prepare('INSERT INTO menu_cene_settimanale (id_famiglia,week_start,giorno,pasto,piatto) VALUES (?,?,?,?,?)');
                 $update = $conn->prepare('UPDATE menu_cene_settimanale SET piatto=? WHERE id_famiglia=? AND id=?');
                 // Materializzare tutti i 5 giorni: i giorni non toccati non devono
                 // essere rigenerati inaspettatamente da una successiva visita alla pagina.
-                foreach(GF_MENU_DAYS as $day) {
+                foreach($allowedDays as $day) {
                     $dish = gf_menu_format($after[$day]);
                     if (!isset($state['righe'][$day])) {
-                        $insert->bind_param('isss', $familyId, $week, $day, $dish);
+                        // Only weekday dinners are generated; empty optional meals remain absent.
+                        if(!($meal==='cena'&&in_array($day,GF_MENU_DAYS,true))&&$dish==='')continue;
+                        $insert->bind_param('issss', $familyId, $week, $day, $meal, $dish);
                         $insert->execute();
                         menu_week_write_links($conn,(int)$familyId,(int)$conn->insert_id,$afterLinks[$day]??[]);
                     } elseif (!$generate && ($after[$day] !== $before[$day] || $afterLinks[$day] !== $state['links'][$day])) {
