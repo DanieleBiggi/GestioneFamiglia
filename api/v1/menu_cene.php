@@ -5,6 +5,7 @@ api_method('GET');
 
 require_once __DIR__ . '/../../includes/menu_cene_settimanale.php';
 require_once __DIR__ . '/menu_cene_edit_helper.php';
+require_once __DIR__ . '/../../includes/menu_colazioni_master.php';
 
 /**
  * Lettura senza effetti collaterali. Diversamente da ajax/get_menu_cene.php,
@@ -65,7 +66,7 @@ try {
     if($mode==='tutti'){
         foreach($items as &$item){$item['collegamenti']=$links[$item['giorno']]??[];$item['note']=(string)($saved[$item['giorno']]['note']??'');}
         unset($item);
-        $optional=menu_week_optional_slots($conn,(int)$familyId,$start);
+        $optional=menu_breakfast_forecast_slots($conn,(int)$familyId,$start,menu_week_optional_slots($conn,(int)$familyId,$start));
         $recipeMap=array_column($recipes['ricette'],null,'id');
         foreach($recipes['non_associati'] as &$missing)$missing['pasto']='cena';
         unset($missing);
@@ -95,3 +96,4 @@ try {
     $conn->rollback();
     api_json_error($e);
 }
+

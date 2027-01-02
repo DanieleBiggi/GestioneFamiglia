@@ -105,11 +105,11 @@ function mcp_tools(): array {
             'Salva modifiche SOLO dopo anteprima e consenso esplicito. payload identico all anteprima con expected_hash; conferma obbligatoria e request_id univoco. Specificare sempre ambito=settimana oppure master: le modifiche master sono permanenti. Ripetere pasto esplicito rispetto alla anteprima (colazione, pranzo o cena). Non aggiorna automaticamente la lista spesa: ricontrollare associazioni ingredienti e menu.',
             mcp_schema(['payload'=>$payload,'confirm'=>$confirm,'request_id'=>$requestId],['payload','confirm','request_id']), false),
         mcp_tool('anteprima_generazione_menu_cene', 'Anteprima generazione menù settimanale',
-            'NON salva. Mostra le cene mancanti (default) o, con pasto=colazione, le colazioni configurate mancanti da generare dal master per il lunedì indicato, i giorni già salvati da conservare e expected_hash. Non modifica il master o i prodotti della spesa. Chiedere conferma esplicita prima di generare.',
-            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'],'pasto'=>['type'=>'string','enum'=>['cena','colazione']]],['week_start']), true),
+            'NON salva. Mostra le cene mancanti (default) o, con pasto=colazione, le colazioni configurate mancanti (pasto=tutti per entrambi i master) da generare dal master per il lunedì indicato, i giorni già salvati da conservare e expected_hash. Non modifica il master o i prodotti della spesa. Chiedere conferma esplicita prima di generare.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'],'pasto'=>['type'=>'string','enum'=>['cena','colazione','tutti']]],['week_start']), true),
         mcp_tool('genera_menu_cene', 'Genera menù settimanale dal master',
-            'Solo dopo anteprima_generazione_menu_cene e consenso esplicito. Ripetere week_start, pasto (cena default o colazione) e expected_hash; confirm=true e request_id univoco. Salva solo i giorni mancanti, conservando piatti, note e collegamenti dei giorni già salvati. Non modifica il master.',
-            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'],'pasto'=>['type'=>'string','enum'=>['cena','colazione']],'expected_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],'confirm'=>$confirm,'request_id'=>$requestId],['week_start','expected_hash','confirm','request_id']), false),
+            'Solo dopo anteprima_generazione_menu_cene e consenso esplicito. Ripetere week_start, pasto (cena default, colazione o tutti) e expected_hash; confirm=true e request_id univoco. Salva solo i giorni mancanti, conservando piatti, note e collegamenti dei giorni già salvati. Non modifica il master.',
+            mcp_schema(['week_start'=>['type'=>'string','pattern'=>'^[0-9]{4}-[0-9]{2}-[0-9]{2}$'],'pasto'=>['type'=>'string','enum'=>['cena','colazione','tutti']],'expected_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],'confirm'=>$confirm,'request_id'=>$requestId],['week_start','expected_hash','confirm','request_id']), false),
         mcp_tool('leggi_catalogo_piatti', 'Leggi catalogo e ricettario',
             'Elenca piatti e ricette della famiglia, ID, stato e collegamenti. Nessuna modifica.',
             mcp_schema(), true),
@@ -289,7 +289,7 @@ try {
             mcp_failure($id,-32602,'Specificare week_start lunedì YYYY-MM-DD');
         // Costruzione server-side: i due strumenti non possono modificare piatti/master.
         $meal=array_key_exists('pasto',$args)?$args['pasto']:'cena';
-        if(!in_array($meal,['cena','colazione'],true))mcp_failure($id,-32602,'pasto non valido');
+        if(!in_array($meal,['cena','colazione','tutti'],true))mcp_failure($id,-32602,'pasto non valido');
         $args['payload']=['ambito'=>'settimana','week_start'=>$week,'operazioni'=>[],'genera'=>true,'pasto'=>$meal];
         if ($write) {
             $expected=$args['expected_hash']??null;
@@ -424,3 +424,4 @@ try {
     error_log('MCP API error: ' . $e->getMessage());
     mcp_json($id,['result'=>['content'=>[['type'=>'text','text'=>'Operazione non riuscita: verifica API e log server.']], 'isError'=>true]]);
 }
+

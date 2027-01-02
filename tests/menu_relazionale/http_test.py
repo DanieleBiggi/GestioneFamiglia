@@ -633,7 +633,7 @@ def run():
     assert api("spesa_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"meals-cleanup-0001")["success"]
     assert sql("SELECT * FROM lista_spesa")==groceries
     print("OK: 21 slot, cene automatiche, pasti manuali, chiavi storiche, associazioni distinte, scambi e weekend")
-    # Breakfast master is independently editable, read-only until optional generation.
+    # Breakfast master is independently editable; REST/MCP read forecasts without writing.
     breakfast_week="2027-03-01"
     dinner_before=api("menu_cene_master.php")["master"]
     master=mcp("leggi_menu_master_colazioni")["master"]
@@ -662,7 +662,10 @@ def run():
     assert api("menu_cene_master.php")["master"]==dinner_before
     assert mcp("leggi_menu_master_colazioni")["master"]["stagioni"][season][str(cycle)]["Sabato"]["cena"]=="Kefir test"
     assert sql("SELECT COUNT(*) FROM menu_colazioni_master WHERE id_famiglia=202")=="0"
-    assert not any(t["pasto"]=="colazione" and t["giorno"]=="Sabato" for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"])
+    forecast=api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")["items"]
+    assert next(i for i in forecast if i["pasto"]=="colazione" and i["giorno"]=="Sabato")["origine"]=="previsto_master"
+    forecast_target=next(t for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"] if t["pasto"]=="colazione" and t["nome_piatto"]=="Kefir test")
+    assert forecast_target["origine"]=="previsto_master"
     args={"week_start":breakfast_week,"pasto":"colazione"}
     plan=mcp("anteprima_generazione_menu_cene",args)["anteprima"]
     assert [i["giorno"] for i in plan["giorni_da_generare"]]==["Martedì","Sabato","Domenica"]
@@ -674,7 +677,8 @@ def run():
     assert not mcp("anteprima_generazione_menu_cene",args)["anteprima"]["da_salvare"]
     view=api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")
     assert next(i for i in view["items"] if i["pasto"]=="colazione" and i["giorno"]=="Lunedì")["piatto"]=="Colazione manuale da conservare"
-    assert any(t["pasto"]=="colazione" and t["nome_piatto"]=="Kefir test" for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"])
+    saved_target=next(t for t in api("spesa_verifica.php?week_start="+breakfast_week)["targets"] if t["pasto"]=="colazione" and t["nome_piatto"]=="Kefir test")
+    assert saved_target["key"]==forecast_target["key"] and saved_target["origine"]=="salvato"
     # Web configuration uses the same master + revision protection as MCP.
     config=request("ajax/menu_cene_config.php?kind=colazioni",family="family-a")
     assert config["data"]==mcp("leggi_menu_master_colazioni")["master"]
@@ -684,15 +688,43 @@ def run():
     assert not request("ajax/menu_cene_config.php",family="family-a",form=form,status=409)["success"]
     assert next(i for i in api("menu_cene.php?week_start="+breakfast_week+"&pasti=tutti")["items"] if i["pasto"]=="colazione" and i["giorno"]=="Domenica")["piatto"]=="Colazione domenica test"
     next_cycle=(datetime.fromisoformat(breakfast_week).date()+timedelta(days=28)).isoformat()
-    # Same season/cycle in late March. Web generation uses explicit preview + CSRF.
+    # Old web endpoint remains compatible; combined API generation since phase 3.
     form={"week_start":next_cycle,"csrf_token":"test-csrf","mode":"preview"}
     plan=request("ajax/menu_colazioni_genera.php",family="family-a",form=form)["anteprima"]
     assert plan["da_salvare"] and len(plan["giorni_da_generare"])==4
     assert not request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,mode="confirm",expected_hash="0"*64),status=409)["success"]
     assert not request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,csrf_token="invalid"),status=403)["success"]
-    assert len(request("ajax/menu_colazioni_genera.php",family="family-a",form=dict(form,mode="confirm",expected_hash=plan["expected_hash"]))["giorni_generati"])==4
+    args={"week_start":next_cycle,"pasto":"tutti"}
+    combined=mcp("anteprima_generazione_menu_cene",args)["anteprima"]
+    assert len(combined["giorni_da_generare"])==9
+    assert {i["pasto"] for i in combined["giorni_da_generare"]}=={"cena","colazione"}
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{next_cycle}'")=="0"
+    done=mcp("genera_menu_cene",dict(args,expected_hash=combined["expected_hash"],confirm=True,request_id="all-meals-generate-01"))
+    assert len(done["giorni_generati"])==9 and {i["pasto"] for i in done["giorni_generati"]}=={"cena","colazione"}
+    assert not mcp("anteprima_generazione_menu_cene",args)["anteprima"]["da_salvare"]
+    # Delete a forecast before web opening. An empty override must never be regenerated.
+    auto_week="2027-01-04"
+    payload={"ambito":"settimana","week_start":auto_week,"pasto":"colazione","operazioni":[{"azione":"elimina","giorno":"Martedì"}]}
+    p=api("menu_cene_modifica.php",dict(payload,dry_run=True))["anteprima"]
+    assert p["modifiche"][0]["prima"]=="Yogurt e avena test" and p["modifiche"][0]["dopo"]==""
+    assert api("menu_cene_modifica.php",dict(payload,expected_hash=p["expected_hash"]),"breakfast-empty-override")["aggiornato"]
+    stale=mcp("anteprima_generazione_menu_cene",{"week_start":auto_week,"pasto":"tutti"})["anteprima"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda family:request("ajax/get_menu_cene.php?week_start="+auto_week+"&pasti=tutti",family=family),["family-a","family-a2"]))
+    assert all(r["success"] for r in results)
+    assert sum(len(r["colazioni_generate"]) for r in results)==3
+    for r in results:
+        slots=[i for i in r["items"] if i["pasto"]=="colazione"]
+        assert len(slots)==7
+        assert next(i for i in slots if i["giorno"]=="Martedì")["piatto"]==""
+        assert next(i for i in slots if i["giorno"]=="Sabato")["piatto"]=="Kefir test"
+    assert not api("menu_cene_modifica.php",{"ambito":"settimana","week_start":auto_week,"pasto":"tutti","genera":True,"operazioni":[],"expected_hash":stale["expected_hash"]},"all-meals-stale-0001",status=409)["success"]
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{auto_week}' AND pasto='colazione'")=="4"
+    assert request("ajax/get_menu_cene.php?week_start="+auto_week+"&pasti=tutti",family="family-a")["colazioni_generate"]==[]
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=101 AND week_start='{auto_week}' AND pasto='pranzo'")=="0"
+    assert sql(f"SELECT COUNT(*) FROM menu_cene_settimanale WHERE id_famiglia=202 AND week_start='{auto_week}' AND pasto='colazione'")=="0"
     assert sql("SELECT * FROM lista_spesa")==groceries
-    print("OK: master colazioni separato, MCP read/preview/confirm, ciclo, generazione opzionale, revisioni web, spesa e storico")
+    print("OK: master colazioni, previsioni, MCP tutti, generazione automatica concorrente, override vuoto, spesa e storico")
     if os.environ.get("GF_MENU_BROWSER"):
         subprocess.run(["node", str(Path(__file__).with_name("breakfast_browser.cjs"))], check=True)
     # Home: calendario familiare, turni, spesa e lettura del menù senza generazione.
@@ -753,3 +785,4 @@ with ThreadingHTTPServer(("127.0.0.1", 38082), TestProxy) as server:
         run()
     finally:
         server.shutdown()
+
