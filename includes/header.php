@@ -281,7 +281,8 @@ $conn->set_charset('utf8mb4'); // IMPORTANTISSIMO
             <?php if (has_permission($conn, 'page:menu_cene_config.php', 'view')): ?>
             <li><h6 class="dropdown-header">Menù cene</h6></li>
             <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=piatti">Catalogo piatti</a></li>
-            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=master">Menù Master</a></li>
+            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=master">Master cene</a></li>
+            <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=colazioni">Master colazioni</a></li>
             <li><a class="dropdown-item text-white" href="/Gestionale25/menu_cene_config.php?section=ricette">Ricettario</a></li>
             <li><hr class="dropdown-divider"></li>
             <?php endif; ?>

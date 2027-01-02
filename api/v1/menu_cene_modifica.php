@@ -3,6 +3,7 @@ declare(strict_types=1);
 require_once __DIR__.'/bootstrap.php';
 require_once __DIR__.'/../../includes/menu_cene_settimanale.php';
 require_once __DIR__.'/menu_cene_edit_helper.php';
+require_once __DIR__.'/../../includes/menu_colazioni_master.php';
 require_once __DIR__.'/../../includes/spesa_relazionale.php';
 api_method('POST');
 
@@ -54,10 +55,10 @@ try {
     $generate=($body['genera']??false)===true;
     if ($generate && ($scope!=='settimana' || $actions!==[]))
         api_error(422,'La generazione richiede ambito settimana e operazioni vuote');
-    $meal=$body['pasto']??'cena';
-    if (!in_array($meal,GF_MENU_MEALS,true)||($scope==='master'&&array_key_exists('pasto',$body))||($generate&&$meal!=='cena'))
-        api_error(422,'Tipologia pasto non valida: master e generazione restano riservati alle cene feriali');
-    $allowedDays=$scope==='settimana'&&!$generate&&array_key_exists('pasto',$body)?GF_MENU_ALL_DAYS:GF_MENU_DAYS;
+    $meal=array_key_exists('pasto',$body)?$body['pasto']:'cena';
+    if (!in_array($meal,GF_MENU_MEALS,true)||($scope==='master'&&$meal==='pranzo')||($generate&&$meal==='pranzo'))
+        api_error(422,'Tipologia pasto non valida: master e generazione disponibili per cene e colazioni');
+    $allowedDays=($scope==='master'&&$meal==='colazione')||($scope==='settimana'&&!$generate&&array_key_exists('pasto',$body))?GF_MENU_ALL_DAYS:GF_MENU_DAYS;
     $dry=($body['dry_run']??false)===true;
     if (!$dry) {
         $requestId=api_request_id();
@@ -86,7 +87,16 @@ try {
     try {
         $conn->begin_transaction();
         menu_rel_lock_family($conn,(int)$familyId);
-        $config=gf_menu_master_config($conn,(int)$familyId);
+        if ($generate && $meal==='colazione') {
+            $report=menu_breakfast_generation($conn,(int)$familyId,$start);
+            if($dry){$conn->rollback();api_reply(200,['success'=>true,'dry_run'=>true,'anteprima'=>$report]);}
+            if(!hash_equals($report['expected_hash'],$expected)){$conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');}
+            api_claim_request($conn,(int)$familyId,'menu_cene',$requestId);
+            $generated=menu_breakfast_generate($conn,(int)$familyId,$report);
+            $conn->commit();
+            api_reply(200,['success'=>true,'aggiornato'=>count($generated)>0,'risultato'=>$report,'giorni_generati'=>$generated]);
+        }
+        $config=$scope==='master'&&$meal==='colazione'?menu_breakfast_read($conn,(int)$familyId):gf_menu_master_config($conn,(int)$familyId);
         if ($scope==='settimana') {
             $state=gf_menu_week_state($conn,(int)$familyId,$start,$config,$meal,$allowedDays);
             $before=$state['giorni'];
@@ -96,6 +106,7 @@ try {
             $before=$config['stagioni'][$season][$cycle]??null;
             if (!is_array($before)) throw new InvalidArgumentException('Master incompleto');
             $snapshot=['ambito'=>$scope,'famiglia'=>(int)$familyId,'stagione'=>$season,'settimana_ciclo'=>$cycle,'master'=> $config];
+            if($meal==='colazione')$snapshot['pasto']=$meal;
         }
         // An explicit ID is resolved only within the authenticated active catalog.
         $catalog=array_column(menu_week_catalog($conn,(int)$familyId),'nome','id_piatto');
@@ -109,7 +120,11 @@ try {
             $operation['piatto']=$catalog[$dishId];
         }
         unset($operation);
-        $after=$generate?$before:gf_menu_change($before,$actions,$scope==='master',$allowedDays);
+        $after=$generate?$before:gf_menu_change($before,$actions,$scope==='master'&&$meal==='cena',$allowedDays);
+        if($scope==='master'&&$meal==='colazione'){
+            $candidate=$config['stagioni'];$candidate[$season][$cycle]=$after;
+            menu_breakfast_validate($candidate);
+        }
         $swapMoves=$scope==='settimana'&&!$generate?spesa_swap_plan($conn,(int)$familyId,$start->format('Y-m-d'),$actions,$meal):[];
         $snapshot['spesa_scambi']=$swapMoves;
         $snapshot['operazioni']=$actions;
@@ -131,7 +146,7 @@ try {
         $report=['ambito'=>$scope,'week_start'=>$scope==='settimana'?$start->format('Y-m-d'):null,
             'stagione'=>$scope==='master'?$season:$state['piano']['stagione'],
             'settimana_ciclo'=>$scope==='master'?$cycle:$state['piano']['settimana_ciclo'],
-            'pasto'=>$scope==='settimana'?$meal:'cena','modifiche'=>$diff,'modificato'=>count($diff)>0||count($swapMoves)>0,'expected_hash'=>$hash,
+            'pasto'=>$meal,'modifiche'=>$diff,'modificato'=>count($diff)>0||count($swapMoves)>0,'expected_hash'=>$hash,
             'avviso_spesa'=>'I prodotti e le quantità non vengono modificati. I riferimenti rimossi restano da rivedere; negli scambi espliciti le associazioni seguono il piatto quando univoche.',
             'associazioni_in_scambio'=>$swapMoves,
             'avviso_master'=>$scope==='master'?'Questa modifica influenza le future previsioni del ciclo; non sovrascrive settimane gia salvate.':null];
@@ -185,11 +200,15 @@ try {
                 if (!$generate) spesa_apply_swaps($conn,(int)$familyId,$week,$swapMoves);
             } else {
                 $config['stagioni'][$season][$cycle]=$after;
+                if($meal==='colazione'){
+                    menu_breakfast_save($conn,(int)$familyId,$config['stagioni']);
+                } else {
                 if (menu_rel_read($conn,(int)$familyId,true) === null) {
                     $conn->rollback();
                     api_error(409, 'Master relazionale non ancora attivato');
                 }
                 menu_rel_save($conn,(int)$familyId,$config);
+                }
             }
         }
         $conn->commit();

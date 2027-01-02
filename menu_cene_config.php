@@ -7,17 +7,18 @@ $canSave = has_permission($conn, 'page:menu_cene_config.php', 'update');
 if (empty($_SESSION['menu_config_csrf'])) $_SESSION['menu_config_csrf'] = bin2hex(random_bytes(32));
 include 'includes/header.php';
 ?>
-<h4 id="menuConfigTitle">Configurazione · Menù cene</h4>
+<h4 id="menuConfigTitle">Configurazione · Menù</h4>
 <p class="text-secondary">Configurazioni della famiglia selezionata. I menù settimanali già generati non vengono modificati.</p>
 <div id="menuConfigAlert" role="status"></div>
 <nav class="d-flex flex-wrap gap-2 mb-3">
   <a class="btn btn-outline-light" href="?section=piatti">Catalogo piatti</a>
   <a class="btn btn-outline-light" href="?section=ricette">Ricettario</a>
-  <a class="btn btn-outline-light" href="?section=master">Menù Master</a>
+  <a class="btn btn-outline-light" href="?section=master">Master cene</a>
+  <a class="btn btn-outline-light" href="?section=colazioni">Master colazioni</a>
 </nav>
 <section id="catalogEditor" hidden><div id="catalogContent"></div></section>
 <section id="masterEditor" hidden>
-  <div class="row g-2 mb-3">
+  <div id="cfgCycleFields" class="row g-2 mb-3">
     <div class="col-md-4"><label class="form-label">Anno scolastico</label><input id="cfgYear" class="form-control bg-dark text-white"></div>
     <div class="col-md-4"><label class="form-label">Lunedì di riferimento del ciclo</label><input id="cfgAnchor" type="date" class="form-control bg-dark text-white"></div>
     <div class="col-md-4"><label class="form-label">Settimana del ciclo alla data indicata</label><select id="cfgAnchorWeek" class="form-select bg-dark text-white"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
@@ -26,6 +27,7 @@ include 'includes/header.php';
     <div class="col-md-6"><label class="form-label">Stagione</label><select id="cfgSeason" class="form-select bg-dark text-white"><option>Estivo</option><option>Invernale</option></select></div>
     <div class="col-md-6"><label class="form-label">Settimana del ciclo</label><select id="cfgWeek" class="form-select bg-dark text-white"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
   </div>
+  <p id="cfgBreakfastHint" class="small text-secondary" hidden>Le colazioni seguono lo stesso ciclo e le stagioni delle cene. Lascia vuoti i giorni non previsti; non vengono generati automaticamente.</p>
   <div id="cfgDays"></div>
 </section>
 <section id="recipesEditor" hidden>
@@ -46,3 +48,4 @@ include 'includes/header.php';
 <script src="js/menu_catalogo.js"></script>
 <script src="js/menu_cene_config.js"></script>
 <?php include 'includes/footer.php'; ?>
+

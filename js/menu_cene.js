@@ -12,7 +12,11 @@ document.addEventListener('DOMContentLoaded', () => {
   let mealFilter='cena';
   const mealLabels={cena:'Cena',pranzo:'Pranzo',colazione:'Colazione'};
   const filters=Array.from(document.querySelectorAll('[data-meal-filter]'));
+  const breakfastActions=document.getElementById('breakfastActions');
+  const breakfastButton=document.getElementById('generateBreakfastBtn');
+  const breakfastStatus=document.getElementById('breakfastStatus');
   let loadSequence = 0;
+  let breakfastBusy=false;
   let pickers = [];
   const dishText = editForm?.querySelector('[name="piatto"]');
   function setupPickers(item) {
@@ -96,6 +100,8 @@ document.addEventListener('DOMContentLoaded', () => {
     weeks.set(weekStart);
     if (weekPicker) weekPicker.value = weeks.dateToWeek(weekStart);
     lastPayload = null;
+    if(breakfastButton)breakfastButton.disabled=true;
+    if(breakfastStatus)breakfastStatus.textContent='';
     if (grid) grid.textContent = 'Caricamento menù…';
     const url = new URL('ajax/get_menu_cene.php', window.location.href);
     url.searchParams.set('week_start', weekStart);
@@ -107,6 +113,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!response.ok || !res.success) throw new Error(res.error || 'Caricamento non riuscito');
       if (res.week?.start !== weekStart) throw new Error('Il server ha restituito una settimana diversa da quella richiesta');
       lastPayload = res;
+      if(breakfastButton&&!breakfastBusy)breakfastButton.disabled=false;
       render(res.items);
       updateWeekInfo(res.week);
     } catch (error) {
@@ -203,8 +210,40 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   exportMenuBtn?.addEventListener('click', exportMenu);
+  breakfastButton?.addEventListener('click',async()=>{
+    if(!lastPayload||breakfastBusy)return;
+    const week=lastPayload.week.start;
+    const request=async(mode,hash)=>{
+      const fd=new FormData();
+      fd.set('week_start',week);fd.set('csrf_token',MENU_BREAKFAST_CSRF);fd.set('mode',mode);
+      if(hash)fd.set('expected_hash',hash);
+      const response=await fetch('ajax/menu_colazioni_genera.php',{method:'POST',body:fd});
+      const result=await response.json();
+      if(!response.ok||!result.success)throw new Error(result.error||'Generazione non riuscita');
+      return result;
+    };
+    breakfastBusy=true;breakfastButton.disabled=true;
+    try{
+      const {anteprima:p}=await request('preview');
+      if(lastPayload?.week.start!==week)return;
+      if(!p.da_salvare){
+        breakfastStatus.textContent='Nessuna colazione da generare: master vuoto o colazioni già salvate.';
+        return;
+      }
+      const lines=p.giorni_da_generare.map(i=>i.giorno+': '+i.piatto.replace(/\n/g,' + '));
+      const keep=p.giorni_conservati.length?'\n\nConservate: '+p.giorni_conservati.join(', '):'';
+      if(!confirm('Generare per la settimana '+week+'?\n\n'+lines.join('\n')+keep))return;
+      const result=await request('confirm',p.expected_hash);
+      if(lastPayload?.week.start===week){
+        await refreshMenu();
+        breakfastStatus.textContent='Colazioni generate: '+result.giorni_generati.length;
+      }
+    }catch(error){if(lastPayload?.week.start===week)breakfastStatus.textContent=error.message;}
+    finally{breakfastBusy=false;breakfastButton.disabled=!lastPayload;}
+  });
   filters.forEach(btn=>btn.addEventListener('click',()=>{
     mealFilter=btn.dataset.mealFilter;
+    if(breakfastActions)breakfastActions.hidden=mealFilter!=='colazione';
     filters.forEach(b=>{
       const active=b===btn;b.classList.toggle('btn-light',active);b.classList.toggle('btn-outline-light',!active);
       b.setAttribute('aria-pressed',String(active));

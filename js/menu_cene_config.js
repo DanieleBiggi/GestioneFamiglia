@@ -5,6 +5,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const revisions = {};
   const state = { master: null, ricette: null };
   const kind = new URLSearchParams(window.location.search).get('section') || 'master';
+  const breakfast=kind==='colazioni';
+  if(breakfast)days.push('Sabato','Domenica');
   if (['piatti','ricette'].includes(kind)) { window.MenuCatalogEditor(kind); return; }
   let catalog=[];
   const alertBox = $('menuConfigAlert');
@@ -36,11 +38,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const selectedSeason = () => $('cfgSeason').value;
   const selectedWeek = () => $('cfgWeek').value;
   function captureMaster() {
-    const data = state.master;
+    const data = state[kind];
     if (!data) return;
-    data.anno_scolastico = $('cfgYear').value;
-    data.ciclo.data_riferimento = $('cfgAnchor').value;
-    data.ciclo.settimana_riferimento = Number($('cfgAnchorWeek').value);
+    if(!breakfast){
+      data.anno_scolastico = $('cfgYear').value;
+      data.ciclo.data_riferimento = $('cfgAnchor').value;
+      data.ciclo.settimana_riferimento = Number($('cfgAnchorWeek').value);
+    }
     const current = data.stagioni[selectedSeason()][selectedWeek()];
     $('cfgDays').querySelectorAll('[data-day]').forEach(block => {
       const item = current[block.dataset.day];
@@ -52,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
   function renderMaster() {
-    const data = state.master;
+    const data = state[kind];
     if (!data) return;
     $('cfgYear').value = data.anno_scolastico || '';
     $('cfgAnchor').value = data.ciclo.data_riferimento;
@@ -68,7 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
       heading.textContent = day;
       box.append(heading);
       ['cena', 'contorno'].forEach(key => {
-        const input = wrap(key === 'cena' ? 'Cena' : 'Contorno', item[key] || '');
+        const input = wrap(key === 'cena' ? (breakfast?'Colazione':'Cena') : (breakfast?'Accompagnamento':'Contorno'), item[key] || '');
         input.input.dataset.field = key;
         input.input.defaultValue = item[key] || '';
         input.input.type='hidden'; input.input.value=item[key]||'';
@@ -173,7 +177,7 @@ document.addEventListener('DOMContentLoaded', () => {
       root.append(box);
     });
   }
-  function capture() { if (kind === 'master') captureMaster(); else captureRecipes(); }
+  function capture() { if (kind === 'master'||breakfast) captureMaster(); else captureRecipes(); }
   async function request(k) {
     const res = await fetch('ajax/menu_cene_config.php?kind=' + encodeURIComponent(k), { credentials: 'same-origin' });
     const data = await res.json();
@@ -183,15 +187,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   async function initialize() {
     try {
-      [state.master, state.ricette] = await Promise.all([request('master'), request('ricette')]);
+      if(breakfast)state.colazioni=await request('colazioni');
+      else [state.master, state.ricette] = await Promise.all([request('master'), request('ricette')]);
       const cat=await fetch('ajax/menu_catalogo.php').then(r=>r.json());
       if(!cat.success) throw new Error(cat.error||'Errore catalogo');
       catalog=cat.piatti.filter(p=>Number(p.attivo));
       if ($('cfgSave')) $('cfgSave').disabled = !revisions[kind];
-      $('masterEditor').hidden = kind !== 'master';
+      $('masterEditor').hidden = kind !== 'master'&&!breakfast;
+      $('cfgCycleFields').hidden=breakfast;
+      $('cfgBreakfastHint').hidden=!breakfast;
       $('recipesEditor').hidden = kind !== 'ricette';
-      $('menuConfigTitle').textContent = 'Configurazione · Menù cene · ' + (kind === 'master' ? 'Master' : 'Ricette');
-      if (kind === 'master') renderMaster(); else renderRecipes();
+      $('menuConfigTitle').textContent = 'Configurazione · ' + (breakfast?'Master colazioni':kind === 'master' ? 'Master cene' : 'Ricette');
+      if (kind === 'master'||breakfast) renderMaster(); else renderRecipes();
     } catch (err) { message(err.message, true); }
   }
   $('cfgSeason').addEventListener('change', e => {
@@ -230,7 +237,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('cfgSave')?.addEventListener('click', async () => {
     capture();
-    if (!confirm('Salvare il ' + (kind === 'master' ? 'master' : 'ricettario') + ' della famiglia selezionata?')) return;
+    if (!confirm('Salvare il ' + (breakfast?'master colazioni':kind === 'master' ? 'master cene' : 'ricettario') + ' della famiglia selezionata?')) return;
     const fd = new FormData();
     fd.set('kind', kind);
     fd.set('csrf_token', window.MENU_CONFIG_CSRF);
@@ -246,3 +253,4 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   initialize();
 });
+

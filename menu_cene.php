@@ -3,6 +3,7 @@
 require_once 'includes/db.php';
 require_once 'includes/permissions.php';
 if (!has_permission($conn, 'page:menu_cene.php', 'view')) { http_response_code(403); exit('Accesso negato'); }
+if (empty($_SESSION['menu_config_csrf'])) $_SESSION['menu_config_csrf']=bin2hex(random_bytes(32));
 include 'includes/header.php';
 
 $canEdit = has_permission($conn, 'ajax:update_menu_cena', 'update');
@@ -37,6 +38,12 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
       <button type="button" data-meal-filter="<?= $meal ?>" class="btn btn-sm flex-fill px-1 py-2 <?= $meal==='cena'?'btn-light':'btn-outline-light' ?>" aria-pressed="<?= $meal==='cena'?'true':'false' ?>"><?= $label ?></button>
     <?php endforeach; ?>
   </div>
+  <?php if ($canEdit): ?>
+  <div id="breakfastActions" class="mt-2" hidden>
+    <button id="generateBreakfastBtn" type="button" class="btn btn-outline-light btn-sm w-100 py-2">Genera colazioni dal master</button>
+    <div id="breakfastStatus" class="small mt-1" role="status"></div>
+  </div>
+  <?php endif; ?>
 </div>
 
 <div id="menuGrid" class="weekly-grid"></div>
@@ -102,6 +109,7 @@ $canImport = has_permission($conn, 'ajax:import_menu_cene', 'insert');
 <?php endif; ?>
 
 <script>
+  const MENU_BREAKFAST_CSRF = <?= json_encode($_SESSION['menu_config_csrf']) ?>;
   const MENU_CENE_CAN_EDIT = <?= $canEdit ? 'true' : 'false' ?>;
   const MENU_CENE_CAN_IMPORT = <?= $canImport ? 'true' : 'false' ?>;
 </script>
