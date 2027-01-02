@@ -17,11 +17,34 @@ throws(fn()=>gf_tg_plan([local(5,$r),local(6,$r)],[$r]));
 throws(fn()=>gf_tg_plan([],[$r,$r]));
 $old=shift('old','2026-12-30',2);$old['ora_inizio']='12:30:00';$old['ora_fine']='19:42:00';
 $new=shift('new','2026-12-30',1);$new['ora_fine']='13:45:00';
-$c=gf_tgv_diff([$old],[$new],'2026-12-01','2026-12-31');
+$c=gf_tgv_diff([$old],[$new],'2026-12-01','2026-12-31',[1,2]);
 check(count($c)===1&&$c[0]['tipo_variazione']==='modifica'&&$c[0]['dopo'][0]['ora_fine']==='13:45:00','Cambio tipo e orari con nuovo ID Google');
-check(!gf_tgv_diff([$new],[array_replace($new,['google_calendar_eventid'=>'another'])],'2026-12-01','2026-12-31'),'Nuovo ID a parità di turno non genera avviso');
-check(!gf_tgv_diff([$old],[$new],'2027-01-01','2027-01-31'),'Non registra giorni fuori baseline');
-check(count(gf_tgv_diff([$new],[],'2026-12-01','2026-12-31'))===1,'Rimozione turno');
+check(!gf_tgv_diff([$new],[array_replace($new,['google_calendar_eventid'=>'another'])],'2026-12-01','2026-12-31',[1,2]),'Nuovo ID a parità di turno non genera avviso');
+check(!gf_tgv_diff([$old],[$new],'2027-01-01','2027-01-31',[1,2]),'Non registra giorni fuori baseline');
+check(count(gf_tgv_diff([$new],[],'2026-12-01','2026-12-31',[1,2]))===1,'Rimozione turno');
+// Only ordinary, valid timed shifts establish a monthly roster.
+$types=[['id'=>6,'descrizione'=>'Matt'],['id'=>7,'descrizione'=>' POME '],['id'=>9,'descrizione'=>'Notte'],['id'=>1,'descrizione'=>'Corso'],['id'=>10,'descrizione'=>'Ferie']];
+$ordinary=gf_tgp_ordinary_ids($types);
+check($ordinary===[6,7,9],'Classificazione ordinari da anagrafica, non ID fissi');
+$jan=shift('jan','2027-01-07',6);
+$courseFeb=array_replace(shift('course-feb','2027-02-02',1),['ora_inizio'=>'00:00:00','ora_fine'=>'00:00:00']);
+$courseMar=shift('course-mar','2027-03-02',1);
+$invalid=array_replace(shift('invalid','2027-03-10',7),['ora_inizio'=>null]);
+$night=array_replace(shift('night','2027-04-04',9),['ora_inizio'=>'22:00:00','ora_fine'=>'07:00:00']);
+check(gf_tgp_planned_months([$jan,$courseFeb,$courseMar,$invalid,$night],$ordinary)===['2027-01','2027-04'],'Solo turni ordinari validi, incluso notturno, provano mese');
+$firstFeb=shift('feb','2027-02-10',7);
+$nextFeb=shift('feb2','2027-02-11',6);
+$fromDate='2027-01-01';$toDate='2027-03-31';
+check(!gf_tgv_diff([$jan,$courseFeb,$courseMar],[$jan,$courseFeb,$courseMar,$firstFeb,$nextFeb],$fromDate,$toDate,$ordinary),'Prima pubblicazione febbraio non genera variazioni anche se corsi preesistenti');
+$changedJan=array_replace($jan,['ora_fine'=>'13:45:00']);
+$diff=gf_tgv_diff([$jan,$courseFeb],[$changedJan,$courseFeb,$firstFeb],$fromDate,$toDate,$ordinary);
+check(count($diff)===1&&$diff[0]['giorno']==='2027-01-07','Prima pubblicazione non nasconde modifiche in mese già pianificato');
+$diff=gf_tgv_diff([$courseFeb,$firstFeb],[$courseFeb,$firstFeb,$nextFeb],$fromDate,$toDate,$ordinary);
+check(count($diff)===1&&$diff[0]['tipo_variazione']==='inserimento','Aggiunta in giorno libero dopo pubblicazione genera avviso');
+$diff=gf_tgv_diff([$courseFeb,$firstFeb],[$courseFeb],$fromDate,$toDate,$ordinary);
+check(count($diff)===1&&$diff[0]['tipo_variazione']==='cancellazione','Anche rimozione ultimo turno ordinario genera avviso');
+$diff=gf_tgv_diff([$courseFeb,$firstFeb],[array_replace($courseFeb,['ora_fine'=>'17:00:00']),$firstFeb],$fromDate,$toDate,$ordinary);
+check(count($diff)===1&&$diff[0]['giorno']==='2027-02-02','Variazione corso dopo pubblicazione rimane segnalata');
 // Model a Google single-day all-day event without loading the external client.
 class GfTgTestDate {
     public function __construct(private string $day) {}
@@ -88,6 +111,16 @@ if($schema){
         $remote=[shift('g2',$day2),$courseRow];$b=gf_tg_run($db,1,'auto',null,$reader);check($b['summary']['delete']===1,'Rimozione');
         check((int)$db->query('SELECT COUNT(*) n FROM turni_google_archive')->fetch_assoc()['n']===1,'Archivio');
         check((int)$db->query('SELECT COUNT(*) n FROM turni_calendario WHERE id_famiglia=2')->fetch_assoc()['n']===1,'Isolamento famiglia');
+        // A course may arrive before the full next month's roster, within the same sync window.
+        $nextMonth=$f->modify('+1 month');$nextCourseDay=$nextMonth->modify('+1 day')->format('Y-m-d');
+        $nextCourseEnd=$nextMonth->modify('+2 days')->format('Y-m-d');$nextShiftDay=$nextMonth->modify('+4 days')->format('Y-m-d');
+        $nextCourse=gf_tg_row(new GfTgTestEvent('next-course',$nextCourseDay,$nextCourseEnd),['corso'=>2],$courseType,$f,$u);
+        $remote[]=$nextCourse;gf_tg_run($db,1,'auto',null,$reader);
+        check(!gf_tgv_read($db,1,$nextCourseDay,$nextShiftDay),'Corso isolato non apre storico variazioni mensili');
+        $remote[]=shift('next-shift',$nextShiftDay);gf_tg_run($db,1,'auto',null,$reader);
+        check(!gf_tgv_read($db,1,$nextCourseDay,$nextShiftDay),'Prima pubblicazione mensile senza falsi avvisi in DB');
+        $remote[count($remote)-1]['ora_fine']='13:45:00';gf_tg_run($db,1,'auto',null,$reader);
+        check(count(gf_tgv_read($db,1,$nextCourseDay,$nextShiftDay,true))===1,'Variazione successiva alla pubblicazione persistita');
         throws(fn()=>gf_tg_run($db,2,'auto',null,$reader));
         $before=gf_turni_google_status($db,1);
         throws(fn()=>gf_tg_run($db,1,'auto',null,fn()=>throw new RuntimeException('Google non disponibile')));

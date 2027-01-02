@@ -45,7 +45,7 @@ function mcp_tools(): array {
         'description'=>'Identificativo univoco stabile per questa operazione. Riutilizzare lo stesso ID se la richiesta viene ripetuta.'];
     return [
         mcp_tool('leggi_calendario', 'Leggi calendario familiare e turni',
-            'Sola lettura, intervallo massimo 366 giorni. Restituisce turni, eventi e organizzazione bambini della famiglia. Disponibilità da regole esplicite; con Google aggiornato, giorni vuoti dei mesi con turni importati sono riposo, altri mesi da verificare.',
+            'Sola lettura, intervallo massimo 366 giorni. Restituisce turni, eventi e organizzazione bambini della famiglia. Disponibilità da regole esplicite; con Google aggiornato, giorni vuoti dei mesi con turni ordinari importati (Matt, Pome, Notte) sono riposo; mesi con soli corsi o senza turni ordinari restano da verificare.',
             mcp_schema(['from'=>['type'=>'string','format'=>'date'],'to'=>['type'=>'string','format'=>'date']],['from','to']), true),
         mcp_tool('leggi_organizzazione_bambini', 'Leggi organizzazione bambini',
             'Leggi catalogo bambini e responsabili, periodi, assegnazioni (ID, minuti da mezzanotte, 1440=24:00) e fasce non confermate. Intervallo massimo 366 giorni; non assumere che assenza di periodo significhi copertura. Include regole, tipi turno, eccezioni, coperture automatiche, fasce richieste anche nel weekend, orari_scuola, fasce_scuola, variazioni turni e coperture da rivedere dopo un cambio.',

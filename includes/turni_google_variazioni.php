@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__.'/turni_google_pianificazione.php';
 // Daily semantic snapshots, irrespective of Google event IDs. No Google writes.
 function gf_tgv_ready(mysqli $db):bool {
     $q=$db->query("SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='turni_google_variazioni'");
@@ -16,12 +17,14 @@ function gf_tgv_snapshots(array $rows):array {
     foreach($days as &$shifts)usort($shifts,fn($a,$b)=>[$a['id_tipo'],$a['ora_inizio'],$a['ora_fine']]<=>[$b['id_tipo'],$b['ora_inizio'],$b['ora_fine']]);
     unset($shifts);ksort($days);return $days;
 }
-function gf_tgv_diff(array $local,array $remote,string $from,string $to):array {
+function gf_tgv_diff(array $local,array $remote,string $from,string $to,array $ordinaryIds):array {
+    // A window may have been synced long before its monthly roster is published.
+    $planned=array_fill_keys(gf_tgp_planned_months($local,$ordinaryIds),true);
     $before=gf_tgv_snapshots($local);$after=gf_tgv_snapshots($remote);
     $days=array_unique(array_merge(array_keys($before),array_keys($after)));sort($days);
     $changes=[];
     foreach($days as $d){
-        if($d<$from||$d>$to)continue;
+        if($d<$from||$d>$to||!isset($planned[substr($d,0,7)]))continue;
         $old=$before[$d]??[];$new=$after[$d]??[];
         if($old===$new)continue;
         $changes[]=['giorno'=>$d,'tipo_variazione'=>!$old?'inserimento':(!$new?'cancellazione':'modifica'),'prima'=>$old,'dopo'=>$new];

@@ -12,7 +12,7 @@ try {
         $resolved=gf_b_resolved($state,$from,$to);
         $changes=gf_tgv_read($conn,$f,gf_b_date_add($from,-1),gf_b_date_add($to,1));
         $visible=array_values(array_filter($changes,fn($c)=>$c['giorno']>=$from&&$c['giorno']<=$to));
-        api_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+$resolved+['avvisi_coperture_da_rivedere'=>gf_b_shift_reviews($state,$resolved,$changes),'variazioni_turni'=>$visible,'variazioni_disponibili'=>gf_tgv_ready($conn)]+['nota'=>'Disponibilità dalle regole esplicite; in modalità Google aggiornata, giorni senza turni nei mesi con turni importati equivalgono a riposo. Gli altri mesi restano da verificare.']);
+        api_reply(200,['success'=>true]+$state+gf_b_calendar($conn,$f,$from,$to)+$resolved+['avvisi_coperture_da_rivedere'=>gf_b_shift_reviews($state,$resolved,$changes),'variazioni_turni'=>$visible,'variazioni_disponibili'=>gf_tgv_ready($conn)]+['nota'=>'Disponibilità dalle regole esplicite; in modalità Google aggiornata, giorni senza turni nei mesi con turni ordinari importati (Matt, Pome, Notte) e orari validi equivalgono a riposo. Mesi senza turni ordinari, anche con soli corsi, restano da verificare.']);
     }
     $p=api_body();
     if(($p['dry_run']??null)===true)api_reply(200,['success'=>true]+gf_b_preview($conn,$f,$p));
