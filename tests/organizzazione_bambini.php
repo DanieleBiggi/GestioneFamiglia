@@ -196,8 +196,6 @@ $save($base+['azione'=>'assegna','id_responsabile'=>12,'inizio'=>'18:00','fine'=
 $s=gf_b_state($db,1,$base['dal'],$base['al']);check(count($s['assegnazioni'])===56,'56 righe');
 $db->query("CREATE TABLE turni_calendario (id INT PRIMARY KEY,data DATE,id_famiglia INT)");
 $db->query("INSERT INTO turni_calendario VALUES (1,'2027-07-12',1)");
-check(gf_b_imported_months($db,1,'2027-07-14','2027-07-14')===['2027-07'],'Query mese intero anche su giorno vuoto');
-check(!gf_b_imported_months($db,2,'2027-07-14','2027-07-14'),'Mese importato isolato per famiglia');
 $db->query("DELETE FROM turni_calendario WHERE id_famiglia=1");
 check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===56,'Import turni non tocca assegnazioni');
 check(!gf_b_coverage($s,$base['dal'],$base['al']),'Coperto tutto');
@@ -228,6 +226,14 @@ check(count(gf_b_state($db,1,$base['dal'],$base['al'])['assegnazioni'])===55,'As
 $db->query("CREATE TABLE eventi (id INT PRIMARY KEY,titolo VARCHAR(80),data_evento DATE,ora_evento TIME,data_fine DATE,ora_fine TIME)");
 $db->query("CREATE TABLE eventi_eventi2famiglie (id_evento INT,id_famiglia INT)");
 $db->query("INSERT INTO turni_calendario (id,data,id_famiglia,id_tipo,ora_inizio,ora_fine) VALUES (10,'2027-07-12',1,1,'00:00:00','00:00:00')");
+$db->query("INSERT INTO turni_tipi VALUES (3,'Corso',1,NULL,NULL,'#ffffff','#123456'),(4,'Pome',1,'13:30:00','19:45:00','#ffffff','#123456')");
+$db->query("INSERT INTO turni_calendario (id,data,id_famiglia,id_tipo,ora_inizio,ora_fine) VALUES (11,'2027-08-02',1,3,'00:00:00','00:00:00'),(12,'2027-08-03',2,4,'13:30:00','19:45:00'),(13,'2027-09-10',1,4,'13:30:00','19:45:00'),(14,'2027-10-10',1,4,NULL,NULL)");
+$types=$db->query("SELECT id,descrizione FROM turni_tipi WHERE attivo=1")->fetch_all(MYSQLI_ASSOC);
+check(gf_b_imported_months($db,1,'2027-07-14','2027-07-14',$types)===['2027-07'],'Query mese intero anche su giorno vuoto; usa orari default');
+check(!gf_b_imported_months($db,1,'2027-08-01','2027-08-31',$types),'Mese con solo corso non pianificato; un turno di altra famiglia non conta');
+check(gf_b_imported_months($db,2,'2027-08-10','2027-08-10',$types)===['2027-08'],'Mese ordinario isolato per famiglia');
+check(gf_b_imported_months($db,1,'2027-07-14','2027-10-11',$types)===['2027-07','2027-09'],'Solo mesi con effettivi turni ordinari, anche su più mesi');
+$db->query("DELETE FROM turni_calendario WHERE id IN (11,12,13,14)");
 $calendar=gf_b_calendar($db,1,'2027-07-12','2027-07-12');
 check(count($calendar['turni'])===1&&$calendar['turni'][0]['colore_bg']==='#123456'&&$calendar['turni'][0]['colore_testo']==='#ffffff','Colori turno come calendario');
 $db->multi_query(file_get_contents(__DIR__.'/../sql/migrations/20270101_bambini_scuola.sql'));while($db->more_results())$db->next_result();

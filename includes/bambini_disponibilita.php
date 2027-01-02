@@ -1,5 +1,6 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__.'/turni_google_pianificazione.php';
 // Regole esplicite: non scrivono turni né assegnazioni.
 function gf_b_intervals(array $ranges):array {
     usort($ranges,fn($a,$b)=>$a[0]<=>$b[0]);$out=[];
@@ -20,10 +21,13 @@ function gf_b_shift_time($v):?int {
 function gf_b_csv_ids($v):array {return $v===''?[]:array_map('intval',explode(',',(string)$v));}
 function gf_b_date_add(string $d,int $offset):string {return (new DateTimeImmutable($d,new DateTimeZone('Europe/Rome')))->modify(sprintf('%+d days',$offset))->format('Y-m-d');}
 // A view can be a single day; use whole months to identify published rosters.
-function gf_b_imported_months(mysqli $db,int $family,string $from,string $to):array {
+function gf_b_imported_months(mysqli $db,int $family,string $from,string $to,array $types):array {
     $monthFrom=substr($from,0,7).'-01';
     $monthTo=(new DateTimeImmutable($to))->modify('last day of this month')->format('Y-m-d');
-    return array_column(gf_b_rows($db,"SELECT DISTINCT DATE_FORMAT(data,'%Y-%m') AS mese FROM turni_calendario WHERE id_famiglia=? AND data BETWEEN ? AND ? ORDER BY mese",'iss',$family,$monthFrom,$monthTo),'mese');
+    $ordinary=gf_tgp_ordinary_ids($types);
+    if(!$ordinary)return [];
+    $rows=gf_b_rows($db,"SELECT t.data,t.id_tipo,t.ora_inizio,t.ora_fine,tp.ora_inizio AS default_start,tp.ora_fine AS default_end FROM turni_calendario t JOIN turni_tipi tp ON tp.id=t.id_tipo WHERE t.id_famiglia=? AND t.data BETWEEN ? AND ?",'iss',$family,$monthFrom,$monthTo);
+    return gf_tgp_planned_months($rows,$ordinary);
 }
 function gf_b_availability_state(mysqli $db,int $f,string $from,string $to):array {
     // Rollout tollerante: prima della migrazione il piano storico rimane visibile.
@@ -35,7 +39,7 @@ function gf_b_availability_state(mysqli $db,int $f,string $from,string $to):arra
     require_once __DIR__.'/turni_google_config.php';
     $google=gf_turni_google_enabled($f)?gf_turni_google_status($db,$f):null;
     if($google)$google=array_intersect_key($google,array_flip(['stale','from','to']));
-    $months=$google?gf_b_imported_months($db,$f,$from,$to):[];
+    $months=$google?gf_b_imported_months($db,$f,$from,$to,$types):[];
     return ['mesi_turni_importati'=>$months,'turni_google_status'=>$google,'disponibilita_configurabile'=>true,'regole'=>$rules,'eccezioni'=>gf_b_rows($db,'SELECT id,id_responsabile,dal,al,minuto_inizio,minuto_fine,disponibilita,note FROM bambini_eccezioni WHERE id_famiglia=? AND dal<=? AND al>=? ORDER BY id','iss',$f,$to,$from),'tipi_turno'=>$types,'turni_disponibilita'=>$shifts];
 }
 function gf_b_shift_day(array $r,array $shifts,string $day,bool $emptyIsRest=false):array {
