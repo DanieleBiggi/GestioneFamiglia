@@ -61,7 +61,7 @@ const {chromium}=require('playwright');
   const item=data.items.find(i=>i.nome==='Browser PR4');assert.ok(item.associazioni.length===1);assert.equal(Number(item.checked),1);
   const assoc=item.associazioni[0];
   const badge=row.locator('.badge.bg-info');
-  assert.equal(await badge.innerText(),assoc.giorno+' · '+assoc.nome_piatto);
+  assert.equal(await badge.innerText(),assoc.giorno+' · Cena · '+assoc.nome_piatto);
   assert.equal(await badge.evaluate(e=>getComputedStyle(e).whiteSpace),'normal');
   assert.ok(await row.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'La riga non deve causare overflow orizzontale');
   await row.getByRole('button',{name:'Modifica',exact:true}).click();
