@@ -5,6 +5,7 @@ include '../includes/db.php';
 require_once '../includes/permissions.php';
 require_once '../includes/menu_cene_settimanale.php';
 require_once '../api/v1/menu_cene_edit_helper.php';
+require_once '../includes/menu_colazioni_master.php';
 $conn->set_charset('utf8mb4');
 
 if (!has_permission($conn, 'ajax:get_menu_cene', 'view')) {
@@ -123,6 +124,10 @@ try {
         $item['revision'] = menu_week_revision($item['piatto'], $item['collegamenti'], $item['note']);
     }
     unset($item);
+    // Opening a week materialises every configured master, regardless of filter.
+    // Same family lock and transaction as dinners: no partial writes or overwrites.
+    $breakfastPlan=menu_breakfast_generation($conn,(int)$idFamiglia,$startOfWeek);
+    $generatedBreakfasts=menu_breakfast_generate($conn,(int)$idFamiglia,$breakfastPlan);
     $catalog = menu_week_catalog($conn, $idFamiglia);
     $allMeals=($_GET['pasti']??null)==='tutti';
     $optional=$allMeals?menu_week_optional_slots($conn,$idFamiglia,$startOfWeek):[];
@@ -224,6 +229,7 @@ echo json_encode([
     'note_configurabili' => $notesEnabled,
     'catalogo' => $catalog,
     'generated' => $generated,
+    'colazioni_generate' => $generatedBreakfasts,
     'menuPlan' => [
         'season' => $planInfo['stagione'],
         'cycleWeek' => $planInfo['settimana_menu']
@@ -242,3 +248,4 @@ echo json_encode([
         'turni' => $turniNextByDate
     ]
 ]);
+

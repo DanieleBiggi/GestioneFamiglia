@@ -86,7 +86,18 @@ function menu_breakfast_generation(mysqli $db,int $family,DateTimeImmutable $sta
     return ['ambito'=>'settimana','week_start'=>$week,'pasto'=>'colazione','stagione'=>$season,'settimana_ciclo'=>$cycle,
         'generazione'=>true,'giorni_da_generare'=>$missing,'giorni_conservati'=>$preserved,'giorni_non_configurati'=>$empty,
         'da_salvare'=>count($missing)>0,'modificato'=>count($missing)>0,'modifiche'=>[],'expected_hash'=>$hash,
-        'avviso_spesa'=>'Non modifica prodotti o quantità. Solo le colazioni salvate entrano nel menù e nella verifica spesa.'];
+        'avviso_spesa'=>'Non modifica prodotti o quantità. Le colazioni previste sono visibili in sola lettura; i riferimenti esatti vengono collegati al salvataggio.'];
+}
+/** Enrich unsaved optional slots with forecasts, without writing any row. */
+function menu_breakfast_forecast_slots(mysqli $db,int $family,DateTimeImmutable $start,array $slots): array {
+    $missing=array_column(menu_breakfast_generation($db,$family,$start)['giorni_da_generare'],null,'giorno');
+    foreach($slots as &$item){
+        if($item['pasto']!=='colazione'||$item['origine']!=='non_pianificato'||!isset($missing[$item['giorno']]))continue;
+        $forecast=$missing[$item['giorno']];
+        $item['piatto']=$forecast['piatto'];$item['collegamenti']=$forecast['collegamenti'];$item['origine']='previsto_master';
+    }
+    unset($item);
+    return $slots;
 }
 function menu_breakfast_generate(mysqli $db,int $family,array $report): array {
     $week=$report['week_start'];$ids=[];
@@ -99,3 +110,4 @@ function menu_breakfast_generate(mysqli $db,int $family,array $report): array {
     $q->close();
     return $ids;
 }
+

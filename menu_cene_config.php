@@ -27,7 +27,7 @@ include 'includes/header.php';
     <div class="col-md-6"><label class="form-label">Stagione</label><select id="cfgSeason" class="form-select bg-dark text-white"><option>Estivo</option><option>Invernale</option></select></div>
     <div class="col-md-6"><label class="form-label">Settimana del ciclo</label><select id="cfgWeek" class="form-select bg-dark text-white"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
   </div>
-  <p id="cfgBreakfastHint" class="small text-secondary" hidden>Le colazioni seguono lo stesso ciclo e le stagioni delle cene. Lascia vuoti i giorni non previsti; non vengono generati automaticamente.</p>
+  <p id="cfgBreakfastHint" class="small text-secondary" hidden>Le colazioni seguono lo stesso ciclo e le stagioni delle cene. I giorni configurati vengono generati automaticamente; lascia vuoti quelli non previsti.</p>
   <div id="cfgDays"></div>
 </section>
 <section id="recipesEditor" hidden>
@@ -48,4 +48,5 @@ include 'includes/header.php';
 <script src="js/menu_catalogo.js"></script>
 <script src="js/menu_cene_config.js"></script>
 <?php include 'includes/footer.php'; ?>
+
 

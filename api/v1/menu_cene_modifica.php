@@ -33,10 +33,13 @@ function gf_menu_week_state(mysqli $db,int $family,DateTimeImmutable $start,arra
     $saved=[];foreach($rows as $row) { $day=gf_menu_normalize_day((string)$row['giorno']); if(in_array($day,$allowedDays,true))$saved[$day]=$row; }
     $days=[];$origin=[];
     $links=$meal==='cena'?menu_week_master_links($db,$family,['stagione'=>$plan['stagione'],'settimana_menu'=>$plan['settimana_ciclo']]):[];
+    $breakfastCatalog=$meal==='colazione'?menu_week_catalog($db,$family):[];
     foreach($allowedDays as $day) {
         $has=array_key_exists($day,$saved);
-        $automatic=$meal==='cena'&&in_array($day,GF_MENU_DAYS,true);
+        $automatic=($meal==='cena'&&in_array($day,GF_MENU_DAYS,true))||
+            ($meal==='colazione'&&gf_menu_format($master[$day]??[])!=='');
         $days[$day]=$has?gf_menu_parts((string)$saved[$day]['piatto']):($automatic?($master[$day]??['cena'=>'','contorno'=>'']):['cena'=>'','contorno'=>'']);
+        if(!$has&&$automatic&&$meal==='colazione')$links[$day]=menu_breakfast_catalog_links($days[$day],$breakfastCatalog);
         if($has) $links[$day]=menu_week_links($db,$family,(int)$saved[$day]['id']);
         $links[$day]=$links[$day]??[];
         $origin[$day]=$has?'salvato':($automatic?'previsto_master':'non_pianificato');
@@ -56,7 +59,7 @@ try {
     if ($generate && ($scope!=='settimana' || $actions!==[]))
         api_error(422,'La generazione richiede ambito settimana e operazioni vuote');
     $meal=array_key_exists('pasto',$body)?$body['pasto']:'cena';
-    if (!in_array($meal,GF_MENU_MEALS,true)||($scope==='master'&&$meal==='pranzo')||($generate&&$meal==='pranzo'))
+    if ((!in_array($meal,GF_MENU_MEALS,true)&&!($generate&&$meal==='tutti'))||($scope==='master'&&$meal==='pranzo')||($generate&&$meal==='pranzo'))
         api_error(422,'Tipologia pasto non valida: master e generazione disponibili per cene e colazioni');
     $allowedDays=($scope==='master'&&$meal==='colazione')||($scope==='settimana'&&!$generate&&array_key_exists('pasto',$body))?GF_MENU_ALL_DAYS:GF_MENU_DAYS;
     $dry=($body['dry_run']??false)===true;
@@ -87,6 +90,39 @@ try {
     try {
         $conn->begin_transaction();
         menu_rel_lock_family($conn,(int)$familyId);
+        if ($generate && $meal==='tutti') {
+            $dinnerConfig=gf_menu_master_config($conn,(int)$familyId);
+            $state=gf_menu_week_state($conn,(int)$familyId,$start,$dinnerConfig,'cena',GF_MENU_DAYS);
+            $missing=[];$preserved=[];
+            foreach(GF_MENU_DAYS as $day){
+                if(isset($state['righe'][$day])){$preserved[]=$day;continue;}
+                $missing[]=['giorno'=>$day,'piatto'=>gf_menu_format($state['giorni'][$day]),'collegamenti'=>$state['links'][$day]];
+            }
+            $breakfast=menu_breakfast_generation($conn,(int)$familyId,$start);
+            $dinnerReport=['giorni_da_generare'=>$missing,'giorni_conservati'=>$preserved,'giorni_non_configurati'=>[]];
+            $hash=gf_menu_hash(['genera_tutti',(int)$familyId,$start->format('Y-m-d'),$dinnerConfig,$state,$breakfast['expected_hash']]);
+            $flat=array_merge(array_map(static fn($i)=>$i+['pasto'=>'cena'],$missing),
+                array_map(static fn($i)=>$i+['pasto'=>'colazione'],$breakfast['giorni_da_generare']));
+            $report=['ambito'=>'settimana','week_start'=>$start->format('Y-m-d'),'pasto'=>'tutti',
+                'stagione'=>$state['piano']['stagione'],'settimana_ciclo'=>$state['piano']['settimana_ciclo'],
+                'generazione'=>true,'giorni_da_generare'=>$flat,'per_pasto'=>['cena'=>$dinnerReport,'colazione'=>$breakfast],
+                'da_salvare'=>count($flat)>0,'modificato'=>count($flat)>0,'modifiche'=>[],'expected_hash'=>$hash,
+                'avviso_spesa'=>'Si generano solo cene e colazioni previste e mancanti. Prodotti, quantità e pasti già salvati restano invariati.'];
+            if($dry){$conn->rollback();api_reply(200,['success'=>true,'dry_run'=>true,'anteprima'=>$report]);}
+            if(!hash_equals($hash,$expected)){$conn->rollback();api_error(409,'Menù modificato dopo anteprima: ripetere verifica');}
+            api_claim_request($conn,(int)$familyId,'menu_cene',$requestId);
+            $week=$start->format('Y-m-d');$generated=[];
+            $insert=$conn->prepare("INSERT INTO menu_cene_settimanale(id_famiglia,week_start,giorno,pasto,piatto) VALUES(?,?,?,'cena',?)");
+            foreach($missing as $item){
+                $day=$item['giorno'];$dish=$item['piatto'];$insert->bind_param('isss',$familyId,$week,$day,$dish);$insert->execute();
+                menu_week_write_links($conn,(int)$familyId,(int)$conn->insert_id,$item['collegamenti']);
+                $generated[]=['giorno'=>$day,'pasto'=>'cena'];
+            }
+            $insert->close();
+            foreach(menu_breakfast_generate($conn,(int)$familyId,$breakfast) as $day)$generated[]=['giorno'=>$day,'pasto'=>'colazione'];
+            $conn->commit();
+            api_reply(200,['success'=>true,'aggiornato'=>count($generated)>0,'risultato'=>$report,'giorni_generati'=>$generated]);
+        }
         if ($generate && $meal==='colazione') {
             $report=menu_breakfast_generation($conn,(int)$familyId,$start);
             if($dry){$conn->rollback();api_reply(200,['success'=>true,'dry_run'=>true,'anteprima'=>$report]);}
@@ -96,7 +132,7 @@ try {
             $conn->commit();
             api_reply(200,['success'=>true,'aggiornato'=>count($generated)>0,'risultato'=>$report,'giorni_generati'=>$generated]);
         }
-        $config=$scope==='master'&&$meal==='colazione'?menu_breakfast_read($conn,(int)$familyId):gf_menu_master_config($conn,(int)$familyId);
+        $config=$meal==='colazione'?menu_breakfast_read($conn,(int)$familyId):gf_menu_master_config($conn,(int)$familyId);
         if ($scope==='settimana') {
             $state=gf_menu_week_state($conn,(int)$familyId,$start,$config,$meal,$allowedDays);
             $before=$state['giorni'];
@@ -182,8 +218,9 @@ try {
                 foreach($allowedDays as $day) {
                     $dish = gf_menu_format($after[$day]);
                     if (!isset($state['righe'][$day])) {
-                        // Only weekday dinners are generated; empty optional meals remain absent.
-                        if(!($meal==='cena'&&in_array($day,GF_MENU_DAYS,true))&&$dish==='')continue;
+                        // For a breakfast forecast, a manual deletion must persist an empty override.
+                        if($meal==='colazione'&&$after[$day]===$before[$day]&&$afterLinks[$day]===$state['links'][$day])continue;
+                        if(!($meal==='cena'&&in_array($day,GF_MENU_DAYS,true))&&$dish===''&&$state['origine'][$day]!=='previsto_master')continue;
                         $insert->bind_param('issss', $familyId, $week, $day, $meal, $dish);
                         $insert->execute();
                         menu_week_write_links($conn,(int)$familyId,(int)$conn->insert_id,$afterLinks[$day]??[]);
@@ -227,3 +264,4 @@ try {
 } catch (Throwable $e) {
     api_json_error($e);
 }
+

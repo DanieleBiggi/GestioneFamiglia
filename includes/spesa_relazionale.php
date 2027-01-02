@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__.'/menu_cene_settimanale.php';
+require_once __DIR__.'/menu_colazioni_master.php';
 require_once __DIR__.'/menu_catalogo.php';
 require_once __DIR__.'/../api/v1/menu_cene_edit_helper.php';
 
@@ -29,11 +30,13 @@ function spesa_targets(mysqli $db,int $family,string $week): array {
     $saved=mc_query($db,'SELECT id,giorno,pasto,piatto FROM menu_cene_settimanale WHERE id_famiglia=? AND week_start=? ORDER BY id','is',$family,$week);
     $byDay=[];
     foreach($saved as $row){$day=gf_menu_normalize_day($row['giorno']);if($day!==null)$byDay[$day][$row['pasto']]=$row;}
+    $breakfasts=array_column(menu_breakfast_generation($db,$family,$start)['giorni_da_generare'],null,'giorno');
     $targets=[];
     foreach(GF_MENU_ALL_DAYS as $day)foreach(GF_MENU_MEALS as $meal) {
         $row=$byDay[$day][$meal]??null;
         $automatic=$meal==='cena'&&in_array($day,GF_MENU_DAYS,true);
-        if(!$automatic&&(!$row||trim((string)$row['piatto'])===''))continue;
+        $breakfast=$meal==='colazione'?($breakfasts[$day]??null):null;
+        if(!$automatic&&(!$row||trim((string)$row['piatto'])==='')&&$breakfast===null)continue;
         $origin=$row?'salvato':'previsto_master';
         if($row) {
             $links=spesa_live_links($db,$family,(int)$row['id']);
@@ -51,9 +54,11 @@ function spesa_targets(mysqli $db,int $family,string $week): array {
                 }
             }
         } else {
-            foreach(['cena'=>'principale','contorno'=>'contorno'] as $field=>$type)foreach(menu_rel_parts($plan['giorni'][$day][$field]??'') as $order=>$name) {
+            $parts=$breakfast!==null?menu_week_text_parts($breakfast['piatto']):($plan['giorni'][$day]??[]);
+            $plannedLinks=$breakfast!==null?$breakfast['collegamenti']:($masterLinks[$day]??[]);
+            foreach(['cena'=>'principale','contorno'=>'contorno'] as $field=>$type)foreach(menu_rel_parts($parts[$field]??'') as $order=>$name) {
                 $match=null;
-                foreach($masterLinks[$day]??[] as $l)if($l['tipo']===$type&&(int)$l['ordine']===$order&&food_config_norm($l['nome'])===food_config_norm($name)){$match=$l;break;}
+                foreach($plannedLinks as $l)if($l['tipo']===$type&&(int)$l['ordine']===$order&&food_config_norm($l['nome'])===food_config_norm($name)){$match=$l;break;}
                 $targets[]=spesa_target($week,$day,$type,$order,$name,$match?(int)$match['id_piatto']:null,null,$origin,$meal);
             }
         }
@@ -255,3 +260,4 @@ function spesa_apply_swaps(mysqli $db,int $family,string $week,array $moves): vo
         else mc_query($db,'UPDATE lista_spesa_associazioni a JOIN lista_spesa s ON s.id=a.id_lista_spesa SET a.giorno=?,a.tipo=?,a.ordine=?,a.nome_piatto=?,a.id_piatto_snapshot=?,a.era_collegato=0 WHERE s.id_famiglia=? AND a.id=?','ssisiii',$t['giorno'],$t['tipo'],$t['ordine'],$t['nome_piatto'],$t['id_piatto_snapshot'],$family,$id);
     }
 }
+
